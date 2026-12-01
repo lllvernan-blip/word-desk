@@ -360,7 +360,7 @@ const AUDIO = {
   waSource: null,
   ctx: null,
   seq: 0,               // 播放请求序号：切题/新播放时作废进行中的加载
-  cacheName: null       // 当前音频包的 Cache Storage 名字（跟 index.v 走）
+  cacheName: null       // 当前音频包的 Cache Storage 名字（跟 index.epoch 走，缺 epoch 时回退 v）
 };
 
 function audioKey(word) {
@@ -371,7 +371,7 @@ function audioKey(word) {
 const AUDIO_BROKEN_KEY = 'wtp.audio.broken';
 /* 失败名单按「音频包版本:词」记，音频包重建后旧记录自然失效 */
 function audioBrokenKey(key) {
-  const v = (AUDIO.index && AUDIO.index.v) || 1;
+  const v = audioIndexEpoch(AUDIO.index);
   return v + ':' + key;
 }
 const AUDIO_BROKEN = new Set((() => {
@@ -403,9 +403,15 @@ function loadAudioWithTimeout(key, ms) {
 }
 
 /* 离线音频缓存：播过的词按词存进 Cache Storage，断网重载后仍可播放。
-   缓存名跟 index.json 的版本号走，音频包重建后旧缓存自然作废。 */
+   缓存名跟 index.json 的 epoch 走（缺 epoch 时回退 v）。
+   仅全量重建升高 epoch 才换名并清空旧缓存；追加只升 rev，旧缓存保留。 */
 const AUDIO_CACHE_PREFIX = 'wtp-audio-v';
-function audioCacheName(v) { return AUDIO_CACHE_PREFIX + (Number(v) || 1); }
+function audioIndexEpoch(idx) {
+  if (!idx) return 1;
+  const n = Number(idx.epoch != null ? idx.epoch : idx.v);
+  return n || 1;
+}
+function audioCacheName(epoch) { return AUDIO_CACHE_PREFIX + (Number(epoch) || 1); }
 function audioCacheUrl(key) { return new URL('./audio/w/' + key, location.href).href; }
 
 function audioCacheRead(name, key) {
@@ -526,7 +532,7 @@ function loadAudioIndex() {
       AUDIO.index = d;
       AUDIO.indexLoading = null;
       if (d) {
-        const name = audioCacheName(d.v);
+        const name = audioCacheName(audioIndexEpoch(d));
         if (AUDIO.cacheName !== name) { AUDIO.cacheName = name; pruneAudioCaches(name); }
       }
       return d;
@@ -542,7 +548,7 @@ function loadAudioUrl(key) {
   if (AUDIO.urls.has(key)) return Promise.resolve(AUDIO.urls.get(key));
   if (AUDIO.loading.has(key)) return AUDIO.loading.get(key);
   const task = (async () => {
-    // 缓存名跟着音频包版本（index.v）走，所以先拿到索引再查缓存；离线时索引走 SW 缓存
+    // 缓存名跟着 epoch（缺则回退 v）走，所以先拿到索引再查缓存；离线时索引走 SW 缓存
     if (!AUDIO.cacheName) await loadAudioIndex();
     const name = AUDIO.cacheName || audioCacheName(1);
     const cachedBuf = await audioCacheRead(name, key);
@@ -571,7 +577,7 @@ function loadAudioUrl(key) {
       if (offset < 0 || buf.byteLength < offset + slot[2]) return null;
       buf = buf.slice(offset, offset + slot[2]);
       if (!buf || !buf.byteLength) return null;
-      audioCacheWrite(audioCacheName(idx.v), key, buf); // 后台写，不阻塞这次播放
+      audioCacheWrite(audioCacheName(audioIndexEpoch(idx)), key, buf); // 后台写，不阻塞这次播放
       return toAudioUrl(key, buf);
     } catch (e) { return null; }
   })().then((url) => {

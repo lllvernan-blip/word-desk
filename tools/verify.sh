@@ -26,6 +26,15 @@ else
   grep '^FAIL' /tmp/word-desk-smoke.out | sed 's/^/      /'
 fi
 
+# 1b) JS 核心逻辑单元测试（优先 node，无 node 时用 macOS 原生 Safari JSC）
+note "-- JS 核心逻辑单测"
+if python3 tools/run-js-tests.py >/tmp/word-desk-jstest.out 2>&1; then
+  ok "run-js-tests.py 全部通过 ($(grep -c '^PASS' /tmp/word-desk-jstest.out) 项)"
+else
+  bad "run-js-tests.py 有失败项"
+  grep '^FAIL' /tmp/word-desk-jstest.out | sed 's/^/      /'
+fi
+
 # 2) sw 版本与 AGENTS.md 一致
 note "-- 版本一致性"
 SW_V=$(grep -oE "wtp-shell-v[0-9]+" dist/sw.js | head -1)

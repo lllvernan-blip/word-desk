@@ -57,15 +57,19 @@ if [ -n "$remote_refs" ]; then
     | sed -n "s/.*wtp-shell-v\([0-9][0-9]*\).*/\1/p" | head -1 || true)
   remote_app=$(git show "$REMOTE/$BRANCH:app.js" 2>/dev/null \
     | sed -n "s/.*version: '\([0-9][0-9.]*\)'.*/\1/p" | head -1 || true)
-  remote_audio_v=$(git show "$REMOTE/$BRANCH:audio/index.json" 2>/dev/null \
-    | python3 -c 'import json,sys; print(int(json.load(sys.stdin).get("v") or 0))' 2>/dev/null || true)
+  remote_audio_ver=$(git show "$REMOTE/$BRANCH:audio/index.json" 2>/dev/null \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%d %d" % (int(d.get("epoch") or d.get("v") or 0), int(d.get("rev") or d.get("v") or 0)))' 2>/dev/null || true)
+  remote_audio_v=${remote_audio_ver%% *}
+  remote_audio_rev=${remote_audio_ver##* }
 else
   echo "→ 线上还没有 $BRANCH 分支，按首次发布处理"
 fi
 
 local_sw=$(sed -n "s/.*wtp-shell-v\([0-9][0-9]*\).*/\1/p" dist/sw.js | head -1)
 local_app=$(sed -n "s/.*version: '\([0-9][0-9.]*\)'.*/\1/p" dist/app.js | head -1)
-local_audio_v=$(python3 -c 'import json; print(int(json.load(open("dist/audio/index.json")).get("v") or 0))' 2>/dev/null || true)
+local_audio_ver=$(python3 -c 'import json,sys; d=json.load(open("dist/audio/index.json")); print("%d %d" % (int(d.get("epoch") or d.get("v") or 0), int(d.get("rev") or d.get("v") or 0)))' 2>/dev/null || true)
+local_audio_v=${local_audio_ver%% *}
+local_audio_rev=${local_audio_ver##* }
 [ -n "$local_sw" ] || fail "dist/sw.js 里找不到 wtp-shell-vNN 缓存版本号。"
 [ -n "$local_app" ] || fail "dist/app.js 里找不到 CONFIG.version。"
 
@@ -111,15 +115,15 @@ if [ -n "$remote_sw" ]; then
   fi
 fi
 
-# 音频包变了但 index.v 没递增：老客户端会拿旧索引按旧偏移切新分片
+# 音频包变了但 epoch/rev 都没动：全量重建应升 epoch，追加应升 rev
 if [ -n "${remote_audio_v:-}" ] && [ -n "${local_audio_v:-}" ]; then
-  if [ "$local_audio_v" -lt "$remote_audio_v" ]; then
-    fail "本地音频版本 v${local_audio_v} 低于线上 v${remote_audio_v}，请先同步。"
+  if [ "$local_audio_v" -lt "$remote_audio_v" ] || { [ "$local_audio_v" -eq "$remote_audio_v" ] && [ -n "${local_audio_rev:-}" ] && [ -n "${remote_audio_rev:-}" ] && [ "$local_audio_rev" -lt "$remote_audio_rev" ]; }; then
+    fail "本地音频版本 epoch=${local_audio_v} rev=${local_audio_rev:-?} 低于线上 epoch=${remote_audio_v} rev=${remote_audio_rev:-?}，请先同步。"
   fi
   remote_audio_tree=$(git rev-parse "$REMOTE/$BRANCH:audio" 2>/dev/null || true)
   local_audio_tree=$(git rev-parse "HEAD:dist/audio" 2>/dev/null || true)
-  if [ "$local_audio_v" -eq "$remote_audio_v" ] && [ -n "$remote_audio_tree" ] && [ "$remote_audio_tree" != "$local_audio_tree" ]; then
-    fail "audio/ 内容变了，但 index.json 的 v 仍是 ${local_audio_v}；先重建音频包并递增 v。"
+  if [ "$local_audio_v" -eq "$remote_audio_v" ] && [ "${local_audio_rev:-0}" -eq "${remote_audio_rev:-0}" ] && [ -n "$remote_audio_tree" ] && [ "$remote_audio_tree" != "$local_audio_tree" ]; then
+    fail "audio/ 内容变了，但 index.json 的 epoch=${local_audio_v} rev=${local_audio_rev:-?} 未递增；全量重建请升 epoch，追加请升 rev。"
   fi
 fi
 

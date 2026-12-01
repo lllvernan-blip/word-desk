@@ -92,8 +92,9 @@ def build(per_pack, keep_source):
             packs.append(pack_name)
             print("  %-12s %4d 词  %7.1f KB" % (pack_name, len(chunk), offset / 1024))
 
-        new_v = int((old_index or {}).get("v") or 0) + 1
-        index = {"v": new_v, "packs": packs, "words": words}
+        old_epoch = int((old_index or {}).get("epoch") or (old_index or {}).get("v") or 0)
+        old_rev = int((old_index or {}).get("rev") or (old_index or {}).get("v") or 0)
+        index = {"epoch": old_epoch + 1, "rev": old_rev + 1, "packs": packs, "words": words}
         tmp_index = os.path.join(tmp_dir, INDEX_NAME)
         with open(tmp_index, "w", encoding="utf-8") as f:
             json.dump(index, f, ensure_ascii=False, separators=(",", ":"))
@@ -112,7 +113,8 @@ def build(per_pack, keep_source):
     print("\n词条 %d，分片 %d，音频合计 %.1f MB，索引 %.0f KB"
           % (len(words), len(packs), total_bytes / 1024 / 1024,
              os.path.getsize(index_path) / 1024))
-    print("音频缓存版本 index.v = %d（客户端会自动清掉旧版本词缓存）" % new_v)
+    print("音频缓存版本 index.epoch = %d，index.rev = %d（仅 epoch 升高时客户端会清掉旧词缓存）"
+          % (index["epoch"], index["rev"]))
 
     if not keep_source:
         removed = 0

@@ -13,9 +13,35 @@ note "== word-desk smoke-static-check =="
 note "cwd: $ROOT"
 note "time: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')"
 
-# 1) syntax
-if node --check dist/app.js >/dev/null 2>&1; then ok "node --check dist/app.js"; else bad "node --check dist/app.js"; fi
-if node --check dist/sw.js >/dev/null 2>&1; then ok "node --check dist/sw.js"; else bad "node --check dist/sw.js"; fi
+# 1) syntax（优先 node --check；无 node 时回退 macOS 原生 Safari JSC 解析校验）
+check_js_syntax() {
+  local target="$1"
+  if command -v node >/dev/null 2>&1; then
+    node --check "$target" >/dev/null 2>&1
+    return $?
+  fi
+  local jsc="/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+  if [ -x "$jsc" ]; then
+    python3 - "$jsc" "$target" >/dev/null 2>&1 <<'PY'
+import os, subprocess, sys, tempfile
+jsc_bin, target = sys.argv[1], sys.argv[2]
+code = open(target, encoding="utf-8").read()
+with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+    tf.write("Function(" + repr(code) + ");\n")
+    tmp = tf.name
+try:
+    r = subprocess.run([jsc_bin, tmp], capture_output=True)
+    sys.exit(r.returncode)
+finally:
+    os.unlink(tmp)
+PY
+    return $?
+  fi
+  return 1
+}
+
+if check_js_syntax dist/app.js; then ok "syntax check dist/app.js"; else bad "syntax check dist/app.js"; fi
+if check_js_syntax dist/sw.js; then ok "syntax check dist/sw.js"; else bad "syntax check dist/sw.js"; fi
 
 # 2) stale copy (§2.4 #5) — grep 零命中 exit 1，必须吞掉
 STALE1=$(grep -R -n "系统朗读" dist --include='*.js' --include='*.html' --include='*.css' --include='*.json' 2>/dev/null | wc -l | tr -d ' ' || true)
@@ -59,12 +85,15 @@ if [ -f dist/audio/index.json ]; then
   EVAL=$(python3 - <<'PY'
 import json, glob, os
 idx=json.load(open("dist/audio/index.json"))
-v=idx.get("v")
+v=idx.get("epoch") if idx.get("epoch") is not None else idx.get("v")
+rev=idx.get("rev")
 packs=idx.get("packs") or []
 bins=sorted(os.path.basename(p) for p in glob.glob("dist/audio/pack-*.bin"))
 words=idx.get("words") or {}
 errs=[]
 if not isinstance(v, int) or isinstance(v, bool) or v <= 0: errs.append("bad-version")
+if rev is not None and (not isinstance(rev, int) or isinstance(rev, bool) or rev < 0):
+    errs.append("bad-rev")
 if bins != sorted(packs): errs.append("pack-list-mismatch")
 sizes={p:os.path.getsize(os.path.join("dist/audio",p)) for p in bins}
 for word,e in words.items():
@@ -77,7 +106,8 @@ for word,e in words.items():
     if size is None or off+length > size:
         errs.append("out-of-range"); break
 ok = not errs and len(words)>0
-print(f"v={v}; packs_meta={len(packs)}; bins={len(bins)}; words={len(words)}; errors={','.join(errs) or 'none'}; ok={ok}")
+rev_s = f"; rev={rev}" if rev is not None else ""
+print(f"epoch={v}{rev_s}; packs_meta={len(packs)}; bins={len(bins)}; words={len(words)}; errors={','.join(errs) or 'none'}; ok={ok}")
 PY
 )
   if echo "$EVAL" | grep -q 'ok=True'; then ok "audio index 与分片: $EVAL"; else bad "audio index 与分片不一致: $EVAL"; fi
