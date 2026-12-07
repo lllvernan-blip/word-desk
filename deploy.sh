@@ -34,6 +34,11 @@ git remote get-url "$REMOTE" >/dev/null 2>&1 || fail "找不到远端 ${REMOTE}�
 subtree_usage=$(git subtree 2>&1 || true)
 printf '%s' "$subtree_usage" | grep -q "^usage: git subtree" || fail "本机 git 没有 subtree 子命令，无法推送到 ${BRANCH}（请先安装 git-subtree）。"
 
+# ---------- 0.5 workflow 文件：GitHub 在解析阶段就整份拒掉，推上去只能收获一条 0 秒失败通知 ----------
+[ -f tools/check-workflows.sh ] || fail "缺少 tools/check-workflows.sh，无法校验 workflow 文件。"
+bash tools/check-workflows.sh >/dev/null \
+  || fail "workflow 文件语法有误，禁止发布（bash tools/check-workflows.sh 看行列号）。"
+
 # ---------- 1. 工作区必须干净：发布内容要能对应到一个 commit ----------
 current_branch=$(git rev-parse --abbrev-ref HEAD)
 [ "$current_branch" = "main" ] || fail "当前在 ${current_branch} 分支，发布只从 main 出发；先切回 main。"

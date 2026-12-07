@@ -45,6 +45,7 @@
 3. 改完先本地验证：`python3 -m http.server 8000 --directory dist`，浏览器打开 http://localhost:8000 检查主流程
 4. 改动完成后：`git add <具体路径>`（不要 `git add -A`）→ `git commit -m "上线：..."` → `bash deploy.sh`；脚本只校验并推送，不做提交。只想自检用 `DRY_RUN=1 bash deploy.sh`
 5. 发布前确认没有其他 agent 正在同时改这个目录，且工作区已提交干净（deploy.sh 会拦截脏工作区）
+6. 改 `.github/workflows/` 下任何文件后，提交前先跑 `bash tools/check-workflows.sh`。workflow 语法错不会让某一步失败，GitHub 在解析阶段就整份拒掉，run 显示 0 秒 failure 和 “This run likely failed because of a workflow file issue”，CI 自己救不了自己，只能靠推之前本地验。最常见的踩法是 `run:` 后面那段命令里带了「冒号+空格」（例如 `grep -q '^usage: git subtree'`），YAML 会把那个冒号当成键值分隔，给整行加引号即可
 
 ## 仓库内容边界
 
