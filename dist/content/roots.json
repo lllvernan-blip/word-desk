@@ -1003,7 +1003,7 @@
   },
   "leg2": {
    "id": "leg2",
-   "form": "leg2",
+   "form": "leg",
    "variants": [
     "leg",
     "legal",
@@ -1166,7 +1166,7 @@
   },
   "man2": {
    "id": "man2",
-   "form": "man2",
+   "form": "man",
    "variants": [
     "man"
    ],
