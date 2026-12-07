@@ -32,7 +32,7 @@ jobs:
         run: git checkout -B main
 
       - name: git-subtree 必须可用
-        run: git subtree 2>&1 | grep -q '^usage: git subtree'
+        run: "git subtree 2>&1 | grep -q '^usage: git subtree'"
 
       - name: 发布前自检（不推送）
         run: DRY_RUN=1 bash deploy.sh
