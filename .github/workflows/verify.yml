@@ -24,7 +24,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # CI 里 checkout 出来是游离的 HEAD，deploy.sh 第 1 步会以
       # 「当前在 HEAD 分支」为由拒绝运行，所以先给它一个真正的 main。
