@@ -135,7 +135,7 @@
           <span class="sf-count" id="sessionFilterCount">0 词</span>
           <span class="sf-edit">修改</span>
         </button>
-        <div class="session" id="sessionBox">
+        <div class="session">
           <div class="session-top">
             <div class="progress-wrap">
               <div class="progress"><i id="progressBar"></i></div>
@@ -154,7 +154,7 @@
 
     <!-- ================= 词库：浏览 / 导入 / 编辑 ================= -->
     <section class="view view-library" data-view="library" hidden>
-      <section class="library-sheet" id="libraryCard">
+      <section class="library-sheet">
         <div class="view-head">
           <div>
             <h2>浏览与管理词条 <span class="head-count" id="libraryCount">0 词</span></h2>
@@ -184,7 +184,7 @@
 
           <div class="affix-panel">
             <div class="affix-selected" id="libAffixSelected" hidden></div>
-            <details class="affix-fold" id="libAffixFold">
+            <details class="affix-fold">
               <summary>
                 <span class="affix-fold-title">按分类查看</span>
                 <span class="affix-fold-count" id="libAffixFoldCount"></span>
@@ -316,7 +316,7 @@
             </label>
           </div>
 
-          <details class="affix-group" id="prefixGroup" open>
+          <details class="affix-group" open>
             <summary>
               <span class="affix-group-name">前缀</span>
               <span class="affix-group-meta" id="prefixGroupMeta">—</span>
@@ -327,7 +327,7 @@
             </div>
           </details>
 
-          <details class="affix-group" id="suffixGroup" open>
+          <details class="affix-group" open>
             <summary>
               <span class="affix-group-name">后缀</span>
               <span class="affix-group-meta" id="suffixGroupMeta">—</span>
@@ -338,7 +338,7 @@
             </div>
           </details>
 
-          <details class="affix-group" id="rootGroup" open>
+          <details class="affix-group" open>
             <summary>
               <span class="affix-group-name">词根</span>
               <span class="affix-group-meta" id="rootGroupMeta">—</span>
@@ -410,11 +410,11 @@
             </label>
             <label class="switch setup-switch"><input id="shuffleToggle" type="checkbox" checked /><span>打乱顺序</span></label>
             <label class="switch setup-switch"><input id="includeSpellToggle" type="checkbox" checked /><span>练习含拼写</span></label>
-            <p class="hint" id="includeSpellHint">关闭后跳过拼写阶段；听音拼写依赖拼写，关闭时自动回落英译中</p>
+            <p class="hint">关闭后跳过拼写阶段；听音拼写依赖拼写，关闭时自动回落英译中</p>
             <label class="switch setup-switch"><input id="showExamplesToggle" type="checkbox" /><span>显示情景例句</span></label>
-            <p class="hint" id="showExamplesHint">开启后有句才显示，无句不占位；例句数据可后接</p>
+            <p class="hint">开启后有句才显示，无句不占位；例句数据可后接</p>
             <label class="switch setup-switch"><input id="hapticToggle" type="checkbox" checked /><span>答对答错时震动</span></label>
-            <p class="hint" id="hapticHint">部分机型尤其 iPhone 网页可能无感</p>
+            <p class="hint">部分机型尤其 iPhone 网页可能无感</p>
             <div class="setup-field audio-cache-field">
               <span class="field-label">音频缓存</span>
               <div class="audio-cache-row">
