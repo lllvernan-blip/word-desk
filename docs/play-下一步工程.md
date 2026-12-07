@@ -50,7 +50,7 @@
 
 ### D.1 问题
 
-每次用 `tools/merge-audio-packs.py` 追加新词音频时，`index.json` 的 `v` 会 +1（当前只有 `v: 2`，没有 `epoch` / `rev`）。前端 `loadAudioIndex()`（[dist/app.js:519–536](file:///Users/nan/Documents/word-desk/dist/app.js#L519-L536)）拿到新 `v` 后调用 `pruneAudioCaches(keep)`（[dist/app.js:428–435](file:///Users/nan/Documents/word-desk/dist/app.js#L428-L435)），会**删掉旧版本名下所有词缓存**。
+每次用 `tools/merge-audio-packs.py` 追加新词音频时，`index.json` 的 `v` 会 +1（当前只有 `v: 2`，没有 `epoch` / `rev`）。前端 `loadAudioIndex()`（[dist/app.js:519–536](file:///Users/nan/Projects/word-desk/dist/app.js#L519-L536)）拿到新 `v` 后调用 `pruneAudioCaches(keep)`（[dist/app.js:428–435](file:///Users/nan/Projects/word-desk/dist/app.js#L428-L435)），会**删掉旧版本名下所有词缓存**。
 
 实际效果：只是往末尾加了若干扩展词录音，用户手机上已经离线存好的旧词录音全部被清掉，下次播放要重新逐词下载。
 
@@ -151,7 +151,7 @@ index = {"epoch": old_epoch + 1, "rev": old_rev + 1, "packs": packs, "words": wo
 
 ### D.5 deploy.sh 适配
 
-[deploy.sh](file:///Users/nan/Documents/word-desk/deploy.sh) 里读 `index.json` 版本号的地方（约第 61、68、115–123 行）需要从读 `v` 改为读 `epoch`，同时保留对 `v` 的兼容（旧版 `index.json` 只有 `v`）。
+[deploy.sh](file:///Users/nan/Projects/word-desk/deploy.sh) 里读 `index.json` 版本号的地方（约第 61、68、115–123 行）需要从读 `v` 改为读 `epoch`，同时保留对 `v` 的兼容（旧版 `index.json` 只有 `v`）。
 
 ```python
 # deploy.sh 里的 python3 单行改为：
@@ -212,7 +212,7 @@ python3 -c 'import json,sys; d=json.load(sys.stdin); print(int(d.get("epoch") or
 1. **拼合还原**：`prefix_core + root_text + suffix_core` 拼回去必须等于（或合理包含于）原词拼写。拼不回去的 → 不入库
 2. **词义透明度**：词根义 + 词缀义能推出现代义的才算可拆。已在 `overall` 名单里的词 → 不写入 `words`
 3. **同族词最少 2 个**：孤立词根（同族词只有 1 个）价值太低 → 不入库
-4. **置信度**：每条拆解带 `confidence`（0–1），低于 0.75 的只展示拆解、不进入「猜义」提问（前端已有此逻辑，见 [dist/app.js:161–170](file:///Users/nan/Documents/word-desk/dist/app.js#L161-L170) 与 `ROOT_CONF_MIN`）
+4. **置信度**：每条拆解带 `confidence`（0–1），低于 0.75 的只展示拆解、不进入「猜义」提问（前端已有此逻辑，见 [dist/app.js:161–170](file:///Users/nan/Projects/word-desk/dist/app.js#L161-L170) 与 `ROOT_CONF_MIN`）
 
 #### E.3.3 执行步骤
 
