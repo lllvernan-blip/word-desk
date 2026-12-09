@@ -827,8 +827,10 @@ function ensureWriter() {
   const now = Date.now();
   try {
     const lease = readWriterLease();
-    // Once a snapshot has an owner, even an expired/missing lease must not
-    // authorize that old snapshot again. A missed storage event is harmless.
+    // A missing lease or one owned by another page means someone else may have
+    // written; that page never becomes writable again. An expired own lease is
+    // renewed by the heartbeat/visibility path before it gets here; a write that
+    // arrives after expiry (throttled, suspended) is still a late write and aborts.
     if (writerActive === true && (!lease || lease.id !== INSTANCE_ID
       || !(Number(lease.at) > 0) || now - Number(lease.at) > WRITER_LEASE_STALE_MS)) return loseWriter();
     if (leaseDecision(lease, now, INSTANCE_ID, WRITER_LEASE_STALE_MS) === 'yield') return loseWriter();
