@@ -278,7 +278,7 @@ test('writer: queued storage operations recheck ownership inside Web Lock', asyn
   assert.equal(world.data.get('wtp.ls.srs'), undefined);
 });
 
-test('writer: visible page renews its lease while the learner thinks, without reclaiming an expired lease', async () => {
+test('writer: a visible page keeps its own lease across a throttled gap', async () => {
   const page = await appHarness();
   for (let i = 0; i < 6; i++) await page.tick(5000);
   await page.app.DB.put('srs', { word: 'abandon', reps: 1 });
