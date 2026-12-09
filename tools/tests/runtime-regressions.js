@@ -288,6 +288,28 @@ test('writer: visible page renews its lease while the learner thinks, without re
   await assert.rejects(page.app.DB.put('srs', { word: 'abandon', reps: 2 }));
 });
 
+test('writer: returning to a visible tab renews its own lease and keeps writing', async () => {
+  const page = await appHarness();
+  page.app.ensureWriter();
+  // Hidden tabs get their timers throttled, so the heartbeat cannot renew for 26s.
+  page.context.document.hidden = true;
+  page.emit('visibilitychange');
+  await page.tick(26000);
+  page.context.document.hidden = false;
+  page.emit('visibilitychange');
+  await page.app.DB.put('srs', { word: 'abandon', reps: 3 });
+  assert.equal(JSON.parse(page.world.data.get('wtp.ls.srs')).abandon.reps, 3);
+});
+
+test('writer: returning to a visible tab does not reclaim a lease another page holds', async () => {
+  const page = await appHarness();
+  page.app.ensureWriter();
+  page.world.data.set('wtp.ls.writer', JSON.stringify({ id: 'other', at: page.world.now }));
+  page.context.document.hidden = false;
+  page.emit('visibilitychange');
+  await assert.rejects(page.app.DB.put('srs', { word: 'abandon' }), /只读|刷新/);
+});
+
 test('writer: single-page fallback without Web Locks saves and discloses limitation', async () => {
   const { app, world, ui } = await appHarness(storageWorld({ locks: false }));
   await app.DB.put('srs', { word: 'abandon', reps: 1 });
