@@ -840,14 +840,25 @@ function ensureWriter() {
   return true;
 }
 let writerHeartbeat = null;
+// 租约仍是本页就续上（别人抢走或删掉则不动）。续租前不比较过期时间：
+// 同一页自己的过期租约意味着期间没有别的写者，续上是安全的；有别人写过，租约 id 早就不是本页了。
+function renewOwnLease() {
+  if (writerActive !== true) return false;
+  try {
+    const lease = readWriterLease();
+    if (!lease || lease.id !== INSTANCE_ID) return false;
+    localStorage.setItem(WRITER_LEASE_KEY, JSON.stringify({ id: INSTANCE_ID, at: Date.now() }));
+    return true;
+  } catch (e) { return false; }
+}
 function scheduleWriterHeartbeat() {
   clearTimeout(writerHeartbeat);
   if (writerActive !== true) return;
   writerHeartbeat = setTimeout(async () => {
-    // Keep a visible, responsive page alive; suspended/expired pages still
-    // fail ensureWriter and can never reacquire using an old snapshot.
+    // 隐藏页的定时器会被节流，这时不续租；可见时先续自己的租约再校验，避免
+    // 「心跳先跑、visibilitychange 后到」时把本页误判成失权。
     if (!document.hidden) {
-      try { await serializeStorage(() => ensureWriter()); } catch (e) { loseWriter(); }
+      try { await serializeStorage(() => { renewOwnLease(); return ensureWriter(); }); } catch (e) { loseWriter(); }
     }
     scheduleWriterHeartbeat();
   }, 5000);
@@ -868,11 +879,8 @@ window.addEventListener('storage', (event) => {
 // 浏览器会对隐藏页的定时器节流，心跳停 20 秒以上就会把自己的租约放过期。
 // 回到前台时若租约仍是本页的，续上；已被别的页改掉或删掉，就按失权处理，不抢回来。
 window.addEventListener('visibilitychange', () => {
-  if (document.hidden || writerActive !== true) return;
-  try {
-    const lease = readWriterLease();
-    if (lease && lease.id === INSTANCE_ID) localStorage.setItem(WRITER_LEASE_KEY, JSON.stringify({ id: INSTANCE_ID, at: Date.now() }));
-  } catch (e) {}
+  if (document.hidden) return;
+  renewOwnLease();
 });
 
 const pendingKV = {};

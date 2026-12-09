@@ -283,9 +283,23 @@ test('writer: visible page renews its lease while the learner thinks, without re
   for (let i = 0; i < 6; i++) await page.tick(5000);
   await page.app.DB.put('srs', { word: 'abandon', reps: 1 });
   assert.equal(JSON.parse(page.world.data.get('wtp.ls.srs')).abandon.reps, 1);
-  // A suspended timer must not make an expired page writable again.
+  // A throttled-but-visible page still owns its lease (no other writer appeared), so the
+  // next heartbeat renews it instead of giving up; the gap alone must not lose the page.
   await page.tick(20001);
-  await assert.rejects(page.app.DB.put('srs', { word: 'abandon', reps: 2 }));
+  await page.app.DB.put('srs', { word: 'abandon', reps: 2 });
+  assert.equal(JSON.parse(page.world.data.get('wtp.ls.srs')).abandon.reps, 2);
+});
+
+test('writer: a page that already lost the lease cannot renew it back', async () => {
+  const page = await appHarness();
+  page.app.ensureWriter();
+  const own = page.world.data.get('wtp.ls.writer');
+  page.emit('storage', { key: 'wtp.ls.writer', newValue: JSON.stringify({ id: 'other', at: page.world.now }) });
+  // The old snapshot's lease is put back; it still must not become writable again.
+  page.world.data.set('wtp.ls.writer', own);
+  page.context.document.hidden = false;
+  page.emit('visibilitychange');
+  await assert.rejects(page.app.DB.put('srs', { word: 'abandon' }), /只读|刷新/);
 });
 
 test('writer: returning to a visible tab renews its own lease and keeps writing', async () => {
