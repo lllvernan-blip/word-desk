@@ -1,5 +1,5 @@
 /* 单词翻译练习台 · Service Worker */
-const CACHE = 'wtp-shell-v69';
+const CACHE = 'wtp-shell-v70';
 const CORE = [
   './',
   './index.html',
@@ -31,27 +31,45 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-function networkFirst(req) {
-  return fetch(req, { cache: 'no-cache' })
-    .then((res) => {
-      if (res && res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone())).catch(() => {});
-      return res;
-    })
-    .catch(() => caches.match(req).then((hit) => hit || Response.error()));
+function fetchAndCache(req) {
+  let write = Promise.resolve();
+  const response = fetch(req, { cache: 'no-cache' }).then((res) => {
+    if (res && res.ok) {
+      // Clone before handing the body to the caller, not after caches.open.
+      const copy = res.clone();
+      write = caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+    }
+    return res;
+  });
+  return { response, done: response.then(() => write).catch(() => {}) };
 }
 
-function cacheFirst(req, bgUpdate) {
-  return caches.match(req).then((hit) => {
-    const net = fetch(req, { cache: 'no-cache' }).then((res) => {
-      if (res && res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone())).catch(() => {});
-      return res;
-    }).catch(() => null);
-    if (hit) {
-      if (bgUpdate) net.catch(() => {});
-      return hit;
-    }
-    return net.then((res) => res || Response.error());
+async function cachedFallback(req) {
+  const hit = await caches.match(req);
+  if (hit) return hit;
+  if (req.mode === 'navigate') return caches.match('./index.html');
+  return null;
+}
+
+function networkFirst(req, event) {
+  const net = fetchAndCache(req);
+  event.waitUntil(net.done);
+  return net.response.then(async (res) => {
+    if (res && res.ok) return res;
+    return (await cachedFallback(req)) || res || Response.error();
+  }).catch(async () => (await cachedFallback(req)) || Response.error());
+}
+
+function cacheFirst(req, bgUpdate, event) {
+  let update = Promise.resolve();
+  const response = caches.match(req).then((hit) => {
+    if (hit && !bgUpdate) return hit;
+    const net = fetchAndCache(req);
+    update = net.done;
+    return hit || net.response.catch(() => Response.error());
   });
+  event.waitUntil(response.then(() => update).catch(() => {}));
+  return response;
 }
 
 self.addEventListener('fetch', (e) => {
@@ -62,16 +80,16 @@ self.addEventListener('fetch', (e) => {
 
   if (url.pathname.includes('/audio/')) {
     if (req.headers.get('range')) return;
-    e.respondWith(/\/audio\/index\.json$/.test(url.pathname) ? networkFirst(req) : cacheFirst(req, false));
+    e.respondWith(/\/audio\/index\.json$/.test(url.pathname) ? networkFirst(req, e) : cacheFirst(req, false, e));
     return;
   }
   if (/\/content\/sensitive\.json$/.test(url.pathname)) {
-    e.respondWith(cacheFirst(req, true));
+    e.respondWith(cacheFirst(req, true, e));
     return;
   }
   const isNetFirst = req.mode === 'navigate'
     || (req.headers.get('accept') || '').includes('text/html')
     || url.pathname.includes('/content/')
     || /\/(app\.js|env\.js|styles\.css)$/.test(url.pathname);
-  e.respondWith(isNetFirst ? networkFirst(req) : cacheFirst(req, true));
+  e.respondWith(isNetFirst ? networkFirst(req, e) : cacheFirst(req, true, e));
 });

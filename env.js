@@ -280,7 +280,7 @@
   }
 
   function initDom() {
-    const grid = document.querySelector('#settingsModal .setup-grid');
+    const grid = document.querySelector('#settingsModal .settings-grid');
     if (grid && !document.getElementById('extPackList')) {
       grid.insertAdjacentHTML('beforeend', `
         <div class="setup-field ext-packs-field">
