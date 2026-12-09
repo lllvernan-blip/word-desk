@@ -12,6 +12,7 @@
 | 文件 | 作用 |
 |---|---|
 | `index.html` / `styles.css` / `app.js` | 主应用界面与逻辑 |
+| `env.js` | 站点平台适配层（`audio/` 分片 Range 播放、6 层扩展词包、设置面板注入） |
 | `words.js` / `words-core.js` | 词库数据（`words-core.js` 由脚本生成，**勿手改**） |
 | `roots-data.js` | 词根数据离线兜底（脚本生成，**勿手改**） |
 | `content/` | 词库与词根的可热更新 JSON（manifest.json / roots.json / words-extra.json） |

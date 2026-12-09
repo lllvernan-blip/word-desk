@@ -41,6 +41,7 @@ PY
 }
 
 if check_js_syntax dist/app.js; then ok "syntax check dist/app.js"; else bad "syntax check dist/app.js"; fi
+if check_js_syntax dist/env.js; then ok "syntax check dist/env.js"; else bad "syntax check dist/env.js"; fi
 if check_js_syntax dist/sw.js; then ok "syntax check dist/sw.js"; else bad "syntax check dist/sw.js"; fi
 
 # 2) stale copy (§2.4 #5) — grep 零命中 exit 1，必须吞掉
@@ -51,7 +52,7 @@ STALE2=${STALE2:-0}
 if [ "$STALE1" = "0" ] && [ "$STALE2" = "0" ]; then ok "过期文案「系统朗读」「选项会相应减少」= 0"; else bad "过期文案仍存在（系统朗读=$STALE1 选项会相应减少=$STALE2）"; fi
 
 # 3) broken-audio guard uses namespaced key (§2.4 #4 静态)
-if grep -q 'AUDIO_BROKEN.has(audioBrokenKey' dist/app.js; then ok "坏音频判断使用 audioBrokenKey(...)"; else bad "未找到 AUDIO_BROKEN.has(audioBrokenKey(...))"; fi
+if grep -q 'AUDIO_BROKEN.has(audioBrokenKey' dist/env.js; then ok "坏音频判断使用 audioBrokenKey(...)"; else bad "未找到 AUDIO_BROKEN.has(audioBrokenKey(...))"; fi
 
 # 4) listen / recall input refill (§2.4 #3 静态)
 if grep -q 'card.recallTyped' dist/app.js && grep -q 'value="${esc(card.recallTyped' dist/app.js; then

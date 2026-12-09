@@ -236,7 +236,7 @@ def build_harness(dist_files, fsrs_src, split_affixes_src, test_src):
 """
     ]
 
-    for rel in ("words.js", "words-core.js", "roots-data.js", "app.js"):
+    for rel in ("words.js", "words-core.js", "roots-data.js", "env.js", "app.js"):
         with open(os.path.join(DIST, rel), encoding="utf-8") as f:
             parts.append(f.read())
 
