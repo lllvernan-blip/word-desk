@@ -865,6 +865,16 @@ window.addEventListener('storage', (event) => {
   } catch (e) { loseWriter(); }
 });
 
+// 浏览器会对隐藏页的定时器节流，心跳停 20 秒以上就会把自己的租约放过期。
+// 回到前台时若租约仍是本页的，续上；已被别的页改掉或删掉，就按失权处理，不抢回来。
+window.addEventListener('visibilitychange', () => {
+  if (document.hidden || writerActive !== true) return;
+  try {
+    const lease = readWriterLease();
+    if (lease && lease.id === INSTANCE_ID) localStorage.setItem(WRITER_LEASE_KEY, JSON.stringify({ id: INSTANCE_ID, at: Date.now() }));
+  } catch (e) {}
+});
+
 const pendingKV = {};
 let kvTimer = null, saveFailTimer = null, kvFailCount = 0;
 const KV_LABELS = {
