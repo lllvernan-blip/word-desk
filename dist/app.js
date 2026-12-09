@@ -168,11 +168,17 @@ const DB = (() => {
   let db = null;
   const mode = { current: 'idb' };
 
-  function lsRead(store) {
-    try { const raw = localStorage.getItem(LS_PREFIX + store); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  function lsRead(store, strict = false) {
+    try {
+      const raw = localStorage.getItem(LS_PREFIX + store);
+      if (raw === null) return null;
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== 'object') throw new Error('Invalid local storage: ' + store);
+      return data;
+    } catch (e) { if (strict) throw e; return null; }
   }
-  function lsRows(store) {
-    const data = lsRead(store);
+  function lsRows(store, strict = false) {
+    const data = lsRead(store, strict);
     if (!data) return [];
     return Array.isArray(data) ? data : Object.keys(data).map((k) => data[k]);
   }
@@ -182,6 +188,7 @@ const DB = (() => {
   async function idbWrite(fn) {
     let lastErr = null;
     for (let i = 0; i < 2; i++) {
+      assertWriter();
       try { return await fn(); } catch (e) { lastErr = e; }
     }
     throw lastErr || new Error('idb write failed');
@@ -217,16 +224,26 @@ const DB = (() => {
       let req;
       try { req = run(t.objectStore(store)); }
       catch (e) { try { t.abort(); } catch (ignored) {} fail(e); return; }
-      req.onsuccess = () => { result = req.result; };
+      req.onsuccess = () => {
+        if (mode2 === 'readwrite') {
+          try { assertWriter(); }
+          catch (e) { try { t.abort(); } catch (ignored) {} fail(e); return; }
+        }
+        result = req.result;
+      };
       req.onerror = () => { requestError = requestError || req.error || null; };
     });
   }
 
-  return {
+  const storage = {
     mode,
     async init() {
       try { db = await open(); mode.current = 'idb'; }
       catch (e) { db = null; mode.current = 'ls'; }
+      // Pin ownership before loading the page's first snapshot, under the same
+      // cross-tab lock used for actual writes (including backup rollback).
+      await serializeStorage(() => ensureWriter());
+      scheduleWriterHeartbeat();
       return mode.current;
     },
     async all(store) {
@@ -237,15 +254,15 @@ const DB = (() => {
     },
     async allStrict(store) {
       if (db) return (await txRun(store, 'readonly', (s) => s.getAll())) || [];
-      return lsRows(store);
+      return lsRows(store, true);
     },
     async getStrict(store, key) {
-      const rows = db ? ((await txRun(store, 'readonly', (s) => s.getAll())) || []) : lsRows(store);
+      const rows = await this.allStrict(store);
       const row = rows.find((r) => r && r.key === key);
       return row ? row.value : null;
     },
     async put(store, val) {
-      if (!ensureWriter()) return;
+      assertWriter();
       if (db) return idbWrite(() => txRun(store, 'readwrite', (s) => s.put(val)));
       if (store === 'events') {
         const arr = lsRead(store) || [];
@@ -259,7 +276,7 @@ const DB = (() => {
       lsWriteOrThrow(store, obj);
     },
     async del(store, key) {
-      if (!ensureWriter()) return;
+      assertWriter();
       if (db) return idbWrite(() => txRun(store, 'readwrite', (s) => s.delete(key)));
       const data = lsRead(store);
       if (!data) return;
@@ -267,7 +284,7 @@ const DB = (() => {
       else { delete data[key]; lsWriteOrThrow(store, data); }
     },
     async clear(store) {
-      if (!ensureWriter()) return;
+      assertWriter();
       if (db) return idbWrite(() => txRun(store, 'readwrite', (s) => s.clear()));
       lsWriteOrThrow(store, store === 'events' ? [] : {});
     },
@@ -275,6 +292,29 @@ const DB = (() => {
       for (const item of list) await this.put(store, item);
     }
   };
+  function writeScope(task) {
+    const generation = writerGeneration;
+    return serializeStorage(async () => {
+      assertWriter(generation);
+      const result = await task(storage);
+      assertWriter(generation);
+      return result;
+    });
+  }
+  return Object.assign({}, storage, {
+    writeScope,
+    readScope: (task) => serializeStorage(() => task(storage)),
+    put: (store, val) => {
+      const copy = JSON.parse(JSON.stringify(val));
+      return writeScope((s) => s.put(store, copy));
+    },
+    del: (store, key) => writeScope((s) => s.del(store, key)),
+    clear: (store) => writeScope((s) => s.clear(store)),
+    putMany: (store, list) => {
+      const copy = JSON.parse(JSON.stringify(list));
+      return writeScope((s) => s.putMany(store, copy));
+    }
+  });
 })();
 
 /* ---------- 发音（系统 TTS 与音频播放壳） ---------- */
@@ -745,7 +785,29 @@ const filtersActive = () => !!(filters.q || filters.pos || filters.letter || fil
 const WRITER_LEASE_KEY = LS_PREFIX + 'writer';
 const WRITER_LEASE_STALE_MS = 20000;
 const INSTANCE_ID = uid();
-let writerActive = null, pendingReload = false, writerNoticeShown = false;
+let writerActive = null, writerNoticeShown = false, writerGeneration = 0;
+let storageQueue = Promise.resolve();
+const hasStorageLocks = () => !!(navigator.locks && navigator.locks.request);
+function serializeStorage(task) {
+  const run = storageQueue.then(() => hasStorageLocks()
+    ? navigator.locks.request(DB_NAME + '.storage', task) : task());
+  storageQueue = run.catch(() => {});
+  return run;
+}
+function loseWriter() {
+  if (writerActive !== false) writerGeneration++;
+  writerActive = false;
+  showWriterNotice();
+  return false;
+}
+function writerError() {
+  const error = new Error('此页已只读，请先导出未保存进度，再刷新页面后写入');
+  error.code = 'WRITER_LOST';
+  return error;
+}
+function assertWriter(generation = writerGeneration) {
+  if (generation !== writerGeneration || !ensureWriter()) throw writerError();
+}
 
 function leaseDecision(lease, now, id, staleMs) {
   if (!lease || typeof lease !== 'object' || lease.id === id) return 'claim';
@@ -753,30 +815,55 @@ function leaseDecision(lease, now, id, staleMs) {
   return (!(at > 0) || now - at > staleMs) ? 'claim' : 'yield';
 }
 function readWriterLease() {
-  try { return JSON.parse(localStorage.getItem(WRITER_LEASE_KEY) || 'null'); } catch (e) { return null; }
+  return JSON.parse(localStorage.getItem(WRITER_LEASE_KEY) || 'null');
 }
 function showWriterNotice() {
   if (writerNoticeShown) return;
   writerNoticeShown = true;
-  try { toast('Word Desk 已在另一个面板或窗口打开，此处仅浏览；请在主面板练习以保存进度。'); } catch (e) {}
+  try { toast('此页已失去写入权，仅供浏览；未保存进度可先导出备份，刷新页面后才能再保存。'); } catch (e) {}
 }
 function ensureWriter() {
+  if (writerActive === false) return false;
   const now = Date.now();
-  if (leaseDecision(readWriterLease(), now, INSTANCE_ID, WRITER_LEASE_STALE_MS) === 'yield') {
-    writerActive = false; showWriterNotice(); return false;
-  }
   try {
+    const lease = readWriterLease();
+    // Once a snapshot has an owner, even an expired/missing lease must not
+    // authorize that old snapshot again. A missed storage event is harmless.
+    if (writerActive === true && (!lease || lease.id !== INSTANCE_ID
+      || !(Number(lease.at) > 0) || now - Number(lease.at) > WRITER_LEASE_STALE_MS)) return loseWriter();
+    if (leaseDecision(lease, now, INSTANCE_ID, WRITER_LEASE_STALE_MS) === 'yield') return loseWriter();
     localStorage.setItem(WRITER_LEASE_KEY, JSON.stringify({ id: INSTANCE_ID, at: now }));
     const after = readWriterLease();
-    if (after && after.id && after.id !== INSTANCE_ID) { writerActive = false; showWriterNotice(); return false; }
-  } catch (e) {}
-  if (writerActive === false) pendingReload = true;
+    if (!after || after.id !== INSTANCE_ID) return loseWriter();
+  } catch (e) { return loseWriter(); }
   writerActive = true;
   return true;
 }
+let writerHeartbeat = null;
+function scheduleWriterHeartbeat() {
+  clearTimeout(writerHeartbeat);
+  if (writerActive !== true) return;
+  writerHeartbeat = setTimeout(async () => {
+    // Keep a visible, responsive page alive; suspended/expired pages still
+    // fail ensureWriter and can never reacquire using an old snapshot.
+    if (!document.hidden) {
+      try { await serializeStorage(() => ensureWriter()); } catch (e) { loseWriter(); }
+    }
+    scheduleWriterHeartbeat();
+  }, 5000);
+}
 function releaseWriterLease() {
+  clearTimeout(writerHeartbeat);
+  loseWriter();
   try { const l = readWriterLease(); if (l && l.id === INSTANCE_ID) localStorage.removeItem(WRITER_LEASE_KEY); } catch (e) {}
 }
+window.addEventListener('storage', (event) => {
+  if (event.key !== WRITER_LEASE_KEY && event.key !== null) return;
+  try {
+    const lease = event.newValue ? JSON.parse(event.newValue) : null;
+    if (!lease || lease.id !== INSTANCE_ID) loseWriter();
+  } catch (e) { loseWriter(); }
+});
 
 const pendingKV = {};
 let kvTimer = null, saveFailTimer = null, kvFailCount = 0;
@@ -801,16 +888,16 @@ function toastSaveFail(keys, error) {
   toast(`${kvFailLabel(keys)}，可先导出备份`);
 }
 
-async function flushKV() {
+let kvFlushQueue = Promise.resolve();
+function flushKV() {
+  const run = kvFlushQueue.then(flushKVBatch);
+  kvFlushQueue = run.catch(() => false);
+  return run;
+}
+async function flushKVBatch() {
   clearTimeout(kvTimer);
   kvTimer = null;
   if (!ensureWriter()) return false;
-  if (pendingReload) {
-    pendingReload = false;
-    try { await loadState(); } catch (e) {}
-    Object.keys(pendingKV).forEach((k) => delete pendingKV[k]);
-    return true;
-  }
   const keys = Object.keys(pendingKV);
   if (!keys.length) return flushPendingSrs();
   const batch = {};
@@ -826,14 +913,16 @@ async function flushKV() {
   }
 }
 
-const pendingSrs = new Set();
+const pendingSrs = new Map();
 async function flushPendingSrs() {
   if (!pendingSrs.size) return true;
   let ok = true;
-  for (const key of Array.from(pendingSrs)) {
-    const rec = srsMap[key];
-    if (!rec) { pendingSrs.delete(key); continue; }
-    try { await DB.put('srs', rec); pendingSrs.delete(key); } catch (e) { ok = false; }
+  for (const [key, rec] of Array.from(pendingSrs)) {
+    if (pendingSrs.get(key) !== rec) continue;
+    try {
+      await DB.put('srs', rec);
+      if (pendingSrs.get(key) === rec) pendingSrs.delete(key);
+    } catch (e) { ok = false; }
   }
   return ok;
 }
@@ -844,9 +933,13 @@ function saveKV(key, value) {
 }
 async function saveSrs(record) {
   const key = record && record.word;
-  if (!ensureWriter()) return false;
-  try { await DB.put('srs', record); if (key) pendingSrs.delete(key); return true; }
-  catch (e) { if (key) pendingSrs.add(key); toastSaveFail(); return false; }
+  const copy = JSON.parse(JSON.stringify(record));
+  if (key) pendingSrs.set(key, copy);
+  try {
+    await DB.put('srs', copy);
+    if (key && pendingSrs.get(key) === copy) pendingSrs.delete(key);
+    return true;
+  } catch (e) { toastSaveFail(); return false; }
 }
 const saveWrong = () => saveKV('wrong', wrongBook);
 const saveSettings = () => saveKV('settings', settings);
@@ -1350,20 +1443,29 @@ const FIRST_BACKUP_HINT_KEY = 'wd-backup-export-hint-v1';
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 async function buildProgressPayload() {
-  const srsRecords = await DB.all('srs');
-  return {
-    app: 'word-desk', kind: 'backup', schemaVersion: BACKUP_SCHEMA, appVersion: CONFIG.version, exportedAt: new Date().toISOString(),
-    data: {
-      userWords: userWords.map((w) => ({
-        word: w.word, meanings: w.meanings, pos: w.pos, prefixes: w.prefixes, suffixes: w.suffixes,
-        phonetic: w.phonetic, freqRank: w.freqRank, origin: w.origin, source: w.source, examples: w.examples,
-        examTags: w.examTags, lemma: w.lemma, exchange: w.exchange, confidence: w.confidence, affixConfidence: w.affixConfidence,
-        createdAt: w.createdAt, updatedAt: w.updatedAt
-      })),
-      srs: srsRecords, wrongBook, blocked: blockedOrder.slice(), settings: Object.assign({}, settings), daily, stats, pasteList
-    },
-    summary: { userWords: userWords.length, srsRecords: srsRecords.length, wrongWords: wrongBook.length, blocked: blockedOrder.length, dailyDays: Object.keys(daily).length }
-  };
+  await kvFlushQueue;
+  // Queue behind writes and hold the same cross-tab lock while reading. Export
+  // must still work when writes fail or this page has permanently yielded.
+  return DB.readScope(async (storage) => {
+    const byWord = new Map((await storage.allStrict('srs')).map((r) => [r.word, r]));
+    pendingSrs.forEach((record, word) => byWord.set(word, record));
+    const srsRecords = Array.from(byWord.values());
+    // Capture all memory synchronously after the read; reviews arriving during
+    // that read are in pendingSrs. Never clear pending edits or expose aliases.
+    return JSON.parse(JSON.stringify({
+      app: 'word-desk', kind: 'backup', schemaVersion: BACKUP_SCHEMA, appVersion: CONFIG.version, exportedAt: new Date().toISOString(),
+      data: {
+        userWords: userWords.map((w) => ({
+          word: w.word, meanings: w.meanings, pos: w.pos, prefixes: w.prefixes, suffixes: w.suffixes,
+          phonetic: w.phonetic, freqRank: w.freqRank, origin: w.origin, source: w.source, examples: w.examples,
+          examTags: w.examTags, lemma: w.lemma, exchange: w.exchange, confidence: w.confidence, affixConfidence: w.affixConfidence,
+          createdAt: w.createdAt, updatedAt: w.updatedAt
+        })),
+        srs: srsRecords, wrongBook, blocked: blockedOrder, settings, daily, stats, pasteList
+      },
+      summary: { userWords: userWords.length, srsRecords: srsRecords.length, wrongWords: wrongBook.length, blocked: blockedOrder.length, dailyDays: Object.keys(daily).length }
+    }));
+  });
 }
 
 async function exportProgress() {
@@ -1528,14 +1630,14 @@ function restoreLocalState(snap) {
   Object.keys(stats).forEach((k) => delete stats[k]); Object.assign(stats, snap.stats);
   pasteList = snap.pasteList;
 }
-async function rollbackBackupWrites(ops) {
+async function rollbackBackupWrites(ops, storage) {
   for (const op of ops.slice().reverse()) {
     try {
       if (op.store === 'kv') {
-        if (op.prev == null) await DB.del('kv', op.key); else await DB.put('kv', { key: op.key, value: op.prev });
+        if (op.prev == null) await storage.del('kv', op.key); else await storage.put('kv', { key: op.key, value: op.prev });
       } else {
         for (const rec of (op.revert || []).slice().reverse()) {
-          if (rec.prev) await DB.put(op.store, rec.prev); else await DB.del(op.store, rec.key);
+          if (rec.prev) await storage.put(op.store, rec.prev); else await storage.del(op.store, rec.key);
         }
       }
     } catch (e) {}
@@ -1543,8 +1645,15 @@ async function rollbackBackupWrites(ops) {
 }
 
 async function applyBackup(b) {
-  clearTimeout(kvTimer);
-  Object.keys(pendingKV).forEach((k) => delete pendingKV[k]);
+  if (!ensureWriter()) throw writerError();
+  if (!(await flushKV())) throw new Error('未保存进度尚未落盘，请先导出备份后重试');
+  await DB.writeScope((storage) => applyBackupWrites(b, storage));
+  track('backup_import_ok', { userWords: (b.userWords || []).length, srs: (b.srs || []).length });
+  toast('恢复完成，页面即将重载');
+  setTimeout(() => location.reload(), 300);
+}
+
+async function applyBackupWrites(b, DB) {
   const snap = snapshotLocalState(), revert = [];
   try {
     const blockedSet = new Set(blockedOrder), nextBlocked = blockedOrder.slice();
@@ -1607,12 +1716,9 @@ async function applyBackup(b) {
     Object.assign(settings, b.settings);
   } catch (e) {
     restoreLocalState(snap);
-    await rollbackBackupWrites(revert);
+    await rollbackBackupWrites(revert, DB);
     throw e;
   }
-  track('backup_import_ok', { userWords: (b.userWords || []).length, srs: (b.srs || []).length });
-  toast('恢复完成，页面即将重载');
-  setTimeout(() => location.reload(), 300);
 }
 
 /* ---------- 简化版 FSRS 调度 ---------- */
@@ -2828,7 +2934,7 @@ async function loadRootContent(expectedVersion) {
   try {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
-    const res = await fetch(`./content/roots.json?_=${Date.now()}`, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+    const res = await fetch('./content/roots.json', { cache: 'no-cache', signal: ctrl ? ctrl.signal : undefined });
     if (timer) clearTimeout(timer);
     if (!res.ok) return false;
     const data = await res.json();
@@ -2841,7 +2947,7 @@ async function loadRootContent(expectedVersion) {
 async function refreshRemoteContent() {
   if (!/^http/i.test(location.protocol)) return;
   try {
-    const res = await fetch(`${CONFIG.contentUrl}?_=${Date.now()}`, { cache: 'no-store' });
+    const res = await fetch(CONFIG.contentUrl, { cache: 'no-cache' });
     if (!res.ok) return;
     const man = await res.json();
     if (!man) return;
@@ -2919,8 +3025,11 @@ function dismissOnboarding() { try { localStorage.setItem(ONBOARD_KEY, '1'); } c
 function showStorageNotice() {
   const el = $('storageNotice');
   if (!el) return;
-  el.hidden = DB.mode.current === 'idb';
-  if (!el.hidden) el.textContent = '本地数据库不可用，已临时改用浏览器存储；清理站点数据会丢失进度，建议到「进度」页导出备份。';
+  const notes = [];
+  if (DB.mode.current !== 'idb') notes.push('本地数据库不可用，已临时改用浏览器存储；清理站点数据会丢失进度，建议到「进度」页导出备份。');
+  if (!hasStorageLocks()) notes.push('浏览器不支持跨窗口写入锁，请只保留一个窗口练习；多窗口同时写入无法保证安全。');
+  el.hidden = notes.length === 0;
+  el.textContent = notes.join(' ');
 }
 
 async function refreshPrivacyInfo() {
@@ -2989,7 +3098,7 @@ function bindEvents() {
   const flushDraft = () => { if (ENV.flushDraft) ENV.flushDraft(); };
 
   window.addEventListener('blur', clearPlayingState);
-  window.addEventListener('pagehide', () => { flushDraft(); clearPlayingState(); flushKV(); releaseWriterLease(); });
+  window.addEventListener('pagehide', () => { flushDraft(); clearPlayingState(); flushKV().finally(releaseWriterLease); });
   window.addEventListener('beforeunload', (e) => {
     const unsaved = Object.keys(pendingKV).length > 0 || pendingSrs.size > 0 || !!(ENV.hasUnsaved && ENV.hasUnsaved());
     if (!unsaved) return;

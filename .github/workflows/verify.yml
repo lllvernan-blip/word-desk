@@ -34,5 +34,11 @@ jobs:
       - name: git-subtree 必须可用
         run: "git subtree 2>&1 | grep -q '^usage: git subtree'"
 
+      - name: JS 运行时与故障注入回归
+        run: python3 tools/run-js-tests.py
+
+      - name: 静态资源冒烟
+        run: bash tools/smoke-static-check.sh
+
       - name: 发布前自检（不推送）
         run: DRY_RUN=1 bash deploy.sh

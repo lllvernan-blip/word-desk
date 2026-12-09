@@ -738,7 +738,12 @@ body.is-session #pickerSheet:not([hidden]) {
 .empty-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; align-items: end; margin-top: 12px; }
 .setup-switch { flex-direction: row; align-items: center; gap: 8px; }
-.audio-cache-field { grid-column: 1 / -1; }
+.audio-cache-field, .ext-packs-field { grid-column: 1 / -1; }
+.ext-pack-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ext-pack-list { display: grid; gap: 6px; }
+.ext-pack-row .ep-name { flex: 1; }
+.ext-pack-row .ep-meta, .ext-pack-row .ep-flag { font-size: 12px; color: var(--muted); }
+.ext-pack-row .ep-flag { margin-left: 6px; }
 .audio-cache-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .audio-cache-row .btn { flex: none; }
 .blocked-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 132px; overflow: auto; }

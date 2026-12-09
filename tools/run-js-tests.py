@@ -274,11 +274,17 @@ def main():
             print(r.stdout.rstrip())
         if r.stderr:
             print(r.stderr.rstrip(), file=sys.stderr)
-        sys.exit(r.returncode)
+        if r.returncode:
+            sys.exit(r.returncode)
     finally:
         os.unlink(tmp)
+
+    if kind != "node":
+        sys.exit("FAIL: Node is required for DOM, Service Worker and storage fault-injection tests")
+    regression = os.path.join(ROOT, "tools", "tests", "runtime-regressions.js")
+    r = subprocess.run([binary, "--test", regression], timeout=30)
+    sys.exit(r.returncode)
 
 
 if __name__ == "__main__":
     main()
-PY

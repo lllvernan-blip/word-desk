@@ -144,12 +144,16 @@
     assertEqual(csv.words.length, 1, 'CSV parsed 1 word');
     assertEqual(csv.words[0].lower, 'testword', 'CSV lowercase key');
 
-    const before = wtp.todaySnapshot().reviewDue;
+    wtp.srsMap.abandon = { word: 'abandon', due: 1, state: 'review' };
+    const before = wtp.todaySnapshot().dueTotal;
+    assert(Number.isFinite(before) && before > 0, 'snapshot review count contains the synthetic due review');
     assert(wtp.blockWord('abandon', 'test'), 'blockWord succeeds');
     assert(wtp.blockedWords.includes('abandon'), 'abandon in blockedWords');
+    assertEqual(wtp.todaySnapshot().dueTotal, before - 1, 'blocked word is excluded from due reviews');
     wtp.unblockLast();
     assert(!wtp.blockedWords.includes('abandon'), 'unblockLast restores abandon');
-    assertEqual(wtp.todaySnapshot().reviewDue, before, 'snapshot consistent after block/unblock');
+    assertEqual(wtp.todaySnapshot().dueTotal, before, 'snapshot consistent after block/unblock');
+    delete wtp.srsMap.abandon;
   });
 
   __PRINT__('--');
