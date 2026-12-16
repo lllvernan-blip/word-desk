@@ -141,7 +141,8 @@ def build_harness(dist_files, fsrs_src, split_affixes_src, test_src):
       focus() {},
       blur() {},
       click() {},
-      closest() { return null; },
+      // 假 DOM 没有祖先链，和 querySelector 一样回一个占位元素，别让 closest 返回 null 把初始化打断
+      closest() { return makeEl('', 'DIV'); },
       querySelector() { return null; },
       querySelectorAll() { return []; },
       insertAdjacentHTML() {},

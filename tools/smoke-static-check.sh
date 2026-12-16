@@ -51,12 +51,29 @@ STALE1=${STALE1:-0}
 STALE2=${STALE2:-0}
 if [ "$STALE1" = "0" ] && [ "$STALE2" = "0" ]; then ok "过期文案「系统朗读」「选项会相应减少」= 0"; else bad "过期文案仍存在（系统朗读=$STALE1 选项会相应减少=$STALE2）"; fi
 
-# 3) broken-audio guard uses namespaced key (§2.4 #4 静态)
-if grep -q 'AUDIO_BROKEN.has(audioBrokenKey' dist/env.js; then ok "坏音频判断使用 audioBrokenKey(...)"; else bad "未找到 AUDIO_BROKEN.has(audioBrokenKey(...))"; fi
+# 3) 分义项录音：sources.json 里每条都要有对应文件且字节数一致，页面里有播放入口
+SENSE_ERR=$(python3 - <<'PY'
+import json, os, sys
+rows = json.load(open("dist/content/pronunciation/sources.json", encoding="utf-8"))
+bad = []
+for r in rows:
+    name = str(r.get("name", ""))
+    path = os.path.join("dist/content/pronunciation", name)
+    if not name or not os.path.isfile(path) or os.path.getsize(path) != r.get("bytes"):
+        bad.append(name or "?")
+print(" ".join(bad))
+sys.exit(1 if bad else 0)
+PY
+) && ok "分义项录音与 sources.json 的字节数一致（$(find dist/content/pronunciation -name '*.mp3' | wc -l | tr -d ' ') 个）" || bad "分义项录音对不上 sources.json: ${SENSE_ERR:-未知错误}"
+if grep -q 'function pronunciationSenses' dist/app.js && grep -q 'data-sense-id' dist/app.js; then
+  ok "义项发音面板接线存在"
+else
+  bad "未找到义项发音面板接线"
+fi
 
-# 4) listen / recall input refill (§2.4 #3 静态)
+# 4) recall input refill (§2.4 #3 静态)
 if grep -q 'card.recallTyped' dist/app.js && grep -q 'value="${esc(card.recallTyped' dist/app.js; then
-  ok "听音/拼写输入回填 recallTyped"
+  ok "拼写输入回填 recallTyped"
 else
   bad "未找到 recallTyped 回填模板"
 fi
