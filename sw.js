@@ -1,5 +1,5 @@
 /* 单词翻译练习台 · Service Worker */
-const CACHE = 'wtp-shell-v75';
+const CACHE = 'wtp-shell-v76';
 const CORE = [
   './',
   './index.html',
