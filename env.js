@@ -36,28 +36,6 @@
   }
   function audioCacheName(epoch) { return AUDIO_CACHE_PREFIX + (Number(epoch) || 1); }
   function audioCacheUrl(key) { return new URL('./audio/w/' + key, location.href).href; }
-  function audioBrokenKey(key) { return audioIndexEpoch(PACK.index) + ':' + key; }
-
-  const AUDIO_BROKEN = new Set((() => {
-    try {
-      const list = JSON.parse(localStorage.getItem(AUDIO_BROKEN_KEY) || '[]');
-      return Array.isArray(list) ? list.filter((k) => typeof k === 'string').slice(-200) : [];
-    } catch (e) { return []; }
-  })());
-
-  function markAudioBroken(key) {
-    if (!key) return;
-    const k = audioBrokenKey(key);
-    if (AUDIO_BROKEN.has(k)) return;
-    AUDIO_BROKEN.add(k);
-    try { localStorage.setItem(AUDIO_BROKEN_KEY, JSON.stringify(Array.from(AUDIO_BROKEN).slice(-200))); } catch (e) {}
-  }
-
-  function hasPlayableAudio(word) {
-    const key = ctx.audioKey(typeof word === 'string' ? word : (word && word.word));
-    return !!(key && PACK.index && PACK.index.words && PACK.index.words[key] && !AUDIO_BROKEN.has(audioBrokenKey(key)));
-  }
-
   function audioCacheRead(name, key) {
     if (!('caches' in window)) return Promise.resolve(null);
     return caches.open(name).then((c) => c.match(audioCacheUrl(key))).then((r) => (r ? r.arrayBuffer() : null)).catch(() => null);
@@ -104,7 +82,6 @@
   }
 
   function loadAudioUrl(key) {
-    if (AUDIO_BROKEN.has(audioBrokenKey(key))) return Promise.resolve(null);
     if (PACK.urls.has(key)) return Promise.resolve(PACK.urls.get(key));
     if (PACK.loading.has(key)) return PACK.loading.get(key);
     const task = (async () => {
@@ -179,7 +156,6 @@
   }
 
   function clearMemoryAudio() {
-    AUDIO_BROKEN.clear();
     try { localStorage.removeItem(AUDIO_BROKEN_KEY); } catch (e) {}
     PACK.urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) {} });
     PACK.urls.clear();
@@ -197,7 +173,6 @@
     const names = (await caches.keys()).filter((n) => n.indexOf(AUDIO_CACHE_PREFIX) === 0);
     await Promise.all(names.map((n) => caches.delete(n)));
     clearMemoryAudio();
-    ctx.AUDIO.els.clear();
     await ctx.refreshAudioCacheStat();
     ctx.toast('音频缓存已清理');
   }
@@ -222,7 +197,6 @@
         if (w && w.meanings.length) { w.extId = id; extWords.push(w); }
       });
     });
-    ctx.saveKV('extPacks', extStore);
     ctx.invalidateLib();
   }
 
@@ -245,39 +219,42 @@
     }).join('');
   }
 
-  async function loadExtPack(id) {
+  // Rehydration is read-only. Save only changed packs, in queue order. Keep the
+  // visible vocabulary intact until the complete pack has been committed.
+  async function changeExtPack(id, remove) {
     const pack = EXT_PACKS.find((x) => x.id === id);
-    if (!pack || extBusy.has(id)) return;
+    if (!pack || extBusy.has(id) || (remove && !extStore[id])) return;
     extBusy.add(id);
     renderExtPackList();
+    let record;
     try {
-      const res = await fetch(EXT_BASE + id + '.json', { cache: 'no-cache' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      const words = Array.isArray(data.words) ? data.words : [];
-      if (!words.length) throw new Error('词包为空');
-      extStore[id] = { v: String(data.v || ''), fetchedAt: new Date().toISOString(), words };
+      if (!remove) {
+        const res = await fetch(EXT_BASE + id + '.json', { cache: 'no-cache' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!Array.isArray(data.words) || !data.words.length) throw new Error('词包为空');
+        record = { v: String(data.v || ''), fetchedAt: new Date().toISOString(), words: data.words };
+      }
+      await ctx.DB.writeScope(async (store) => {
+        const next = { ...extStore };
+        if (remove) delete next[id]; else next[id] = record;
+        await store.put('kv', { key: 'extPacks', value: next });
+        extStore = next;
+      });
       rebuildExtWords();
       ctx.renderAll();
-      ctx.track('ext_pack_load', { id, count: words.length });
-      ctx.toast(`已加载「${pack.name}」${words.length} 词`);
+      ctx.track(remove ? 'ext_pack_remove' : 'ext_pack_load', remove ? { id } : { id, count: record.words.length });
+      ctx.toast(remove ? `已移除「${pack.name}」` : `已加载「${pack.name}」${record.words.length} 词`);
     } catch (e) {
-      ctx.toast(`「${pack.name}」加载失败，请检查网络后重试`);
+      ctx.toast(!remove && !record ? `「${pack.name}」加载失败，请检查网络后重试`
+        : `「${pack.name}」没有保存，请检查写入权限和存储空间`);
+    } finally {
+      extBusy.delete(id);
+      renderExtPackList();
     }
-    extBusy.delete(id);
-    renderExtPackList();
   }
-
-  function removeExtPack(id) {
-    const pack = EXT_PACKS.find((x) => x.id === id);
-    if (!pack || !extStore[id]) return;
-    delete extStore[id];
-    rebuildExtWords();
-    ctx.renderAll();
-    ctx.track('ext_pack_remove', { id });
-    ctx.toast(`已移除「${pack.name}」`);
-    renderExtPackList();
-  }
+  const loadExtPack = (id) => changeExtPack(id, false);
+  const removeExtPack = (id) => changeExtPack(id, true);
 
   function initDom() {
     const grid = document.querySelector('#settingsModal .settings-grid');
@@ -286,18 +263,14 @@
         <div class="setup-field ext-packs-field">
           <span class="field-label">扩展词包</span>
           <div id="extPackList" class="ext-pack-list"><p class="hint">加载中…</p></div>
-          <p class="hint">按需加载 ECDICT 分层词包，未加载不影响默认词库与离线练习；加载后与内置词合并，同名单词以内置为准。扩展词发音已随音频包提供，个别缺音频的词不出现听音卡，发音按钮改用设备自带语音。</p>
+          <p class="hint">按需加载 ECDICT 分层词包，未加载不影响默认词库与离线练习；加载后与内置词合并，同名单词以内置为准。扩展词沿用内置发音。个别录音缺失时仍可练释义和拼写，不会调用系统语音。</p>
         </div>`);
     }
   }
 
   window.__WD_ENV = {
     mode: 'site',
-    appVersion: '2026.11.12.4',
     defaultShowExamples: true,
-    listenFallbackNote: '当前队列没有可播放的离线发音，听音拼写不可用',
-    listenDisabledToast: '当前队列没有可播放的离线发音，已改为英译中',
-    cardGatedNote: '这个词没有离线发音，本次用文字练习。',
     clearShellOnWipe: false,
     bind(c) { ctx = c; initDom(); },
     onBindEvents() {
@@ -327,12 +300,10 @@
       ? `<span class="origin-badge ext">${ctx.esc((EXT_PACKS.find((p) => p.id === w.extId) || {}).name || '扩展')}</span>`
       : ''),
     hasIndex: () => !!PACK.index,
-    hasPlayableAudio,
     loadIndex,
     loadUrlWithTimeout: (key, ms) => Promise.race([loadAudioUrl(key), new Promise((r) => setTimeout(() => r(null), ms || 4000))]),
     prefetchAudio,
     playAudioFile,
-    onListenDecodeFail: (key) => markAudioBroken(key),
     readAudioCacheStat,
     clearAudioCache,
     clearMemoryAudio,
