@@ -16,6 +16,7 @@
 | `words.js` / `words-core.js` | 词库数据（`words-core.js` 由脚本生成，**勿手改**） |
 | `roots-data.js` | 词根数据离线兜底（脚本生成，**勿手改**） |
 | `content/` | 词库与词根的可热更新 JSON（manifest.json / roots.json / words-extra.json） |
+| `content/pronunciation/` | 4 条分义项录音与来源清单 sources.json，随镜像一起同步到插件 |
 | `audio/` | 发音包：`pack-slim-000.bin`～`pack-slim-071.bin` 共 72 个分片 + `index.json` 索引，音频约 27.85 MiB。前端按词查索引、用 HTTP Range 只取该词那几 KB，支持 Range 时不下载整包；**播过的词会按词存进 Cache Storage（`wtp-audio-v{index.epoch}`），断网重载后仍可播放** |
 | `sw.js` | Service Worker，当前缓存版本 `wtp-shell-v75` |
 | `manifest.webmanifest` / `icons/` | PWA 清单与图标 |
@@ -43,7 +44,7 @@
 
 1. 只在本目录的 `dist/` 里改，不要新建平行副本
 2. 改了任何静态资源（html/css/js/json）后，必须把 `sw.js` 里的 `CACHE = 'wtp-shell-vNN'` 版本号递增（当前 v75），否则用户端会一直拿旧缓存；`audio/` 的分片走 Range 请求、不经 Service Worker 缓存。音频包版本拆成 `epoch` 和 `rev` 两个字段：**换声库或缓存格式升 `epoch`（旧缓存作废）；同音源、同词键的重新分片或追加只升 `rev`（已播放的 MP3 继续可用），改变内容的分片必须改文件名**。`audio/` 内容变了而 `epoch` 和 `rev` 都没动，`deploy.sh` 会拦下发布；老客户端读不到 `epoch` 时回退读 `v`，照样能播
-3. 改完先本地验证：`python3 -m http.server 8000 --directory dist`，浏览器打开 http://localhost:8000 检查主流程
+3. 改完先本地验证：`bash tools/verify.sh`（静态冒烟、JS 单测、版本一致性、对比度、本地起服务）；再做手工冒烟就 `python3 -m http.server 8000 --directory dist`，浏览器打开 http://localhost:8000 检查主流程
 4. 改动完成后：`git add <具体路径>`（不要 `git add -A`）→ `git commit -m "上线：..."` → `bash deploy.sh`；脚本只校验并推送，不做提交。只想自检用 `DRY_RUN=1 bash deploy.sh`
 5. 发布前确认没有其他 agent 正在同时改这个目录，且工作区已提交干净（deploy.sh 会拦截脏工作区）
 6. 改 `.github/workflows/` 下任何文件后，提交前先跑 `bash tools/check-workflows.sh`。workflow 语法错不会让某一步失败，GitHub 在解析阶段就整份拒掉，run 显示 0 秒 failure 和 “This run likely failed because of a workflow file issue”，CI 自己救不了自己，只能靠推之前本地验。最常见的踩法是 `run:` 后面那段命令里带了「冒号+空格」（例如 `grep -q '^usage: git subtree'`），YAML 会把那个冒号当成键值分隔，给整行加引号即可

@@ -14,6 +14,8 @@ https://lllvernan-blip.github.io/word-desk/
 
 - 三个视图：练习、词库、进度
 - 练习方向：英译中、中译英；可选择保留拼写回忆。发音是独立的点读，不计分。
+- 今日计划每轮 5 或 10 词；做完了一轮还想练，可以切到「额外练习」从全库抽题，不改变复习时间，也不计入进度
+- 读音随义项不同的词（read、record、lead、wind 等 18 个）在词卡里按义项拆开，各自带音标、例句和点读
 - 内置词库：3400 词（400 精选 + 3000 ECDICT 核心）；另有六个按需加载的扩展词库（四六级、考研、留学、GRE、专八、考博）
 - 自建词条：新增或导入 CSV / TSV / TXT / JSON 词表
 - 学习记录：复习进度、错题本、热力图、掌握度分布
@@ -34,6 +36,8 @@ https://lllvernan-blip.github.io/word-desk/
 
 原有 14,451 条发音以 22.05 kHz 单声道 MP3 保留在 72 个分片中，转码目标 17 kbps。支持 HTTP Range 的站点只取当前词的字节；不支持 Range 的本地服务器会下载该分片再切割。曾播放过的字词可继续离线使用。
 
+另有 4 条分义项真人录音（read 原形、read 过去式、record 名词、record 动词），来自 Dvortygirl 在 Wikimedia Commons 以 PD-self 发布的文件，转成 24 kHz 单声道 MP3，随 Service Worker 一起离线缓存。其余分义项词只有音标和例句，界面标「录音待补」，不拿系统语音代替。
+
 ## 部署
 
 线上站点由 GitHub Pages 提供，源分支是 `gh-pages`，内容等于 `dist/`。仓库没有构建步骤：`dist/` 就是源码。
@@ -41,6 +45,9 @@ https://lllvernan-blip.github.io/word-desk/
 站点路径固定为 `/word-desk/`：仓库名不改、也不改成根路径部署，`manifest.webmanifest` 与全站的相对路径都按这个前缀写。
 
 ```bash
+# 一条命令验：静态冒烟 + JS 单测 + 版本一致性 + 对比度 + 本地起服务
+bash tools/verify.sh
+
 # 本地预览
 python3 -m http.server 8080 --directory dist
 

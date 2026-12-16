@@ -24,7 +24,7 @@ ECDICT 的 MIT 许可证要求保留版权声明和许可声明。本文件即�
 
 ## 二、随站点分发的音频
 
-`dist/audio/pack-*.bin` 共 72 个分片、约 28 MiB，为单词发音音频，由下列工具和声库在构建期离线生成。
+`dist/audio/pack-slim-*.bin` 共 72 个分片、约 27.85 MiB，为单词发音音频，由下列工具和声库在构建期离线生成；另附 4 条真人分义项录音，见本节末尾。
 
 ### 合成引擎：Piper
 
@@ -44,6 +44,13 @@ ECDICT 的 MIT 许可证要求保留版权声明和许可声明。本文件即�
 - 地址：https://keithito.com/LJ-Speech-Dataset/
 - 许可证：**Public Domain**（依据声库自带的 MODEL_CARD.txt）
 - 说明：LJSpeech 的公共领域状态指的是训练数据集本身；声库模型文件的许可由发布方（piper-voices）决定，不因训练数据是公共领域而自动变为公共领域。
+
+### 分义项录音：Dvortygirl（4 条）
+
+- 位置：`dist/content/pronunciation/` 下 `read-past-v1.mp3`、`read-present-v1.mp3`、`record-noun-v1.mp3`、`record-verb-v1.mp3`，转码为 24 kHz 单声道 MP3，原 Ogg Vorbis 转码，未替换合成词音包
+- 作者与许可：Dvortygirl 自录，在 Wikimedia Commons 各文件页以 **PD-self** 发布到公共领域
+- 来源、源文件与分发文件的 SHA-256：`dist/content/pronunciation/sources.json`
+- 原始文件页：[read-past](https://commons.wikimedia.org/wiki/File:En-us-read-past.ogg)、[read-present](https://commons.wikimedia.org/wiki/File:En-us-read.ogg)、[record-noun](https://commons.wikimedia.org/wiki/File:En-us-record-noun.ogg)、[record-verb](https://commons.wikimedia.org/wiki/File:En-us-record-verb.ogg)
 
 ## 三、不属于第三方、由本项目自行生成的部分
 
@@ -70,13 +77,3 @@ ECDICT 的 MIT 许可证要求保留版权声明和许可声明。本文件即�
 ---
 
 如需联系或认为此处标注有遗漏、错误，请提 issue。
-
-
-## 分义项发音试点
-
-以下四个美国英语原录音由 Dvortygirl 自录并发布到公共领域（PD-self），本版转为 24 kHz 单声道 MP3，未替换原有普通发音包。原始文件和分发 MP3 的校验值见 [录音来源清单](./dist/content/pronunciation/sources.json)。
-
-- [read-past](https://commons.wikimedia.org/wiki/File:En-us-read-past.ogg)
-- [read-present](https://commons.wikimedia.org/wiki/File:En-us-read.ogg)
-- [record-noun](https://commons.wikimedia.org/wiki/File:En-us-record-noun.ogg)
-- [record-verb](https://commons.wikimedia.org/wiki/File:En-us-record-verb.ogg)
