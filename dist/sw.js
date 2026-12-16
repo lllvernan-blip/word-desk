@@ -1,5 +1,5 @@
 /* 单词翻译练习台 · Service Worker */
-const CACHE = 'wtp-shell-v70';
+const CACHE = 'wtp-shell-v75';
 const CORE = [
   './',
   './index.html',
@@ -16,6 +16,11 @@ const CORE = [
   './content/manifest.json',
   './content/roots.json',
   './content/sensitive.json',
+  './content/examples.json',
+  './content/pronunciation/read-past-v1.mp3',
+  './content/pronunciation/read-present-v1.mp3',
+  './content/pronunciation/record-noun-v1.mp3',
+  './content/pronunciation/record-verb-v1.mp3',
   './audio/index.json'
 ];
 

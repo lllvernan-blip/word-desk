@@ -66,29 +66,43 @@ function storageWorld({ locks = true } = {}) {
 function enableIDB(world) {
   world.rows = { kv: new Map(), srs: new Map(), userWords: new Map(), events: new Map() };
   let queue = Promise.resolve();
-  const db = { transaction(store, mode) {
-    let aborted = false, action;
-    const request = {};
-    const tx = { abort() { aborted = true; queueMicrotask(() => tx.onabort?.()); }, objectStore() {
-      return Object.fromEntries(['getAll', 'put', 'delete', 'clear'].map((kind) => [kind, (value) => {
-        action = { kind, value: value === undefined ? value : structuredClone(value) };
-        return request;
-      }]));
-    } };
+  world.writeTransactions = 0;
+  const db = { transaction(names, mode) {
+    if (mode === 'readwrite') world.writeTransactions++;
+    const actions = [];
+    let aborted = false;
+    const tx = {
+      abort() { aborted = true; queueMicrotask(() => tx.onabort?.()); },
+      objectStore(store) {
+        assert.ok([names].flat().includes(store), 'store must be part of transaction');
+        return Object.fromEntries(['getAll', 'get', 'put', 'delete', 'clear'].map((kind) => [kind, (value) => {
+          const request = {};
+          actions.push({ store, kind, value: structuredClone(value), request });
+          return request;
+        }]));
+      }
+    };
     const run = queue.then(async () => {
-      await world.beforeTx?.({ store, mode, action });
-      if (aborted) return;
-      if (world.failTx?.({ store, mode, action })) { tx.error = new Error('injected IDB failure'); tx.abort(); return; }
-      request.result = action.kind === 'getAll' ? structuredClone(Array.from(world.rows[store].values())) : undefined;
-      request.onsuccess?.();
-      if (aborted) return;
-      const { kind, value } = action;
-      if (kind === 'put') world.rows[store].set(value.key || value.lower || value.word || value.id, value);
-      if (kind === 'delete') world.rows[store].delete(value);
-      if (kind === 'clear') world.rows[store].clear();
+      const rows = structuredClone(world.rows);
+      for (const action of actions) {
+        const { kind, value, store, request } = action;
+        if (store !== 'kv' || (value?.key || value) !== '__writerGeneration') {
+          await world.beforeTx?.({ store, mode, action });
+          if (world.failTx?.({ store, mode, action })) { tx.error = new Error('injected IDB failure'); tx.abort(); return; }
+        }
+        if (aborted) return;
+        if (kind === 'getAll') request.result = structuredClone([...rows[store].values()]);
+        if (kind === 'get') request.result = structuredClone(rows[store].get(value));
+        if (kind === 'put') rows[store].set(value.key || value.lower || value.word || value.id, value);
+        if (kind === 'delete') rows[store].delete(value);
+        if (kind === 'clear') rows[store].clear();
+        request.onsuccess?.();
+        if (aborted) return;
+      }
+      if (mode === 'readwrite') world.rows = rows;
       tx.oncomplete?.();
     });
-    queue = run.catch(() => {});
+    queue = run.catch((e) => { tx.error = e; tx.abort(); });
     return tx;
   } };
   world.indexedDB = { open() { const req = { result: db }; queueMicrotask(() => req.onsuccess?.()); return req; } };
@@ -524,4 +538,106 @@ test('DOM: real settings markup mounts all six extension packs exactly once', ()
   ctx.fetch = async () => ({ ok: false });
   env.onOpenSettings();
   assert.deepEqual(document.querySelectorAll('#extPackList [data-ext-id]').map((n) => n.attrs['data-ext-id']), ['cet46', 'kaoyan', 'abroad', 'gre', 'tem8', 'phd']);
+});
+
+test('IDB: batch import uses one transaction and second-row failure does not keep its prefix', async () => {
+  const world = enableIDB(storageWorld());
+  const { app } = await appHarness(world);
+  const words = Array.from({ length: 250 }, (_, i) => ({ lower: 'fixture-' + i, word: 'fixture-' + i }));
+  world.failTx = ({ store, action }) => store === 'userWords' && action.value?.lower === 'fixture-1';
+  await assert.rejects(app.DB.putMany('userWords', words));
+  assert.equal(world.rows.userWords.size, 0);
+  world.failTx = null;
+  const before = world.writeTransactions;
+  await app.DB.putMany('userWords', words);
+  assert.equal(world.writeTransactions - before, 1);
+  assert.equal(world.rows.userWords.size, 250);
+});
+
+for (const backend of ['idb', 'ls']) test(backend + ': a failed multi-store restore leaves all earlier rows and memory intact', async () => {
+  const world = backend === 'idb' ? enableIDB(storageWorld()) : storageWorld();
+  const { app, ui } = await appHarness(world);
+  const existing = { lower: 'kept', word: 'kept', meanings: ['保留'] };
+  await app.DB.put('userWords', existing);
+  if (backend === 'idb') world.failTx = ({ store, action }) => store === 'kv' && action.value?.key === 'settings';
+  else world.failWrite = 'wtp.ls.kv';
+  const backup = app.parseBackup({ app: 'word-desk', data: {
+    userWords: [{ word: 'sample', meaning: '示例' }], srs: [{ word: 'sample', lastReview: 7, reps: 2 }],
+    stats: { answered: 9 }, settings: { dailyNew: 3 }
+  } });
+  await assert.rejects(app.applyBackup(backup));
+  assert.deepEqual(JSON.parse(JSON.stringify(await app.DB.allStrict('userWords'))), [existing]);
+  assert.equal((await app.DB.allStrict('srs')).length, 0);
+  assert.equal(app.userWords.length, 0);
+  assert.equal(app.stats.answered, 0);
+  assert.doesNotMatch(ui.toast.textContent, /恢复完成/);
+});
+
+test('IDB: a tab denied localStorage can save, but cannot overwrite another tab generation', async () => {
+  const world = enableIDB(storageWorld({ locks: false }));
+  world.failRead = 'wtp.ls.writer';
+  const a = await appHarness(world), b = await appHarness(world);
+  await a.app.DB.put('srs', { word: 'kept', reps: 7 });
+  await assert.rejects(b.app.DB.put('srs', { word: 'kept', reps: 1 }), /只读/);
+  assert.equal(world.rows.srs.get('kept').reps, 7);
+  assert.equal(b.ui.storageNotice.hidden, false);
+});
+
+test('backup: reporting opt-in and the destination are local; they never transfer', async () => {
+  const { app } = await appHarness();
+  app.settings.report = false; app.settings.endpoint = 'https://example.test/local';
+  const backup = await app.buildProgressPayload();
+  assert.equal('endpoint' in backup.data.settings, false);
+  assert.equal('report' in backup.data.settings, false);
+  backup.data.settings.endpoint = 'https://other.invalid';
+  backup.data.settings.report = true;
+  await app.applyBackup(app.parseBackup(backup));
+  const local = await app.DB.getStrict('kv', 'settings');
+  assert.equal(local.report, false);
+  assert.equal(local.endpoint, 'https://example.test/local');
+});
+
+test('extension packs: loading the page does not rewrite data; failed updates preserve the old library', async () => {
+  const document = htmlDocument(source('index.html'));
+  const ctx = vm.createContext({ document, window: {}, Map, Set, fetch: async () =>
+    ({ ok: true, json: async () => ({ words: ['new'] }) }) });
+  vm.runInContext(source('env.js'), ctx);
+  const env = ctx.window.__WD_ENV, api = {}, notices = [];
+  let writes = 0, fail = true;
+  env.bind({
+    DB: { writeScope: f => f({ put() { writes++; if (fail) throw Error('quota'); } }) },
+    saveKV() { writes++; }, invalidateLib() {}, renderAll() {}, track() {},
+    makeWord: (word) => ({ word, meanings: ['词'] }), esc: s => s, toast: s => notices.push(s)
+  });
+  env.extendWtp(api);
+  env.onLoadKV({ extPacks: { cet46: { words: ['kept'] } } });
+  assert.equal(writes, 0);
+  await api.removeExtPack('cet46');
+  assert.equal(api.extWords[0].word, 'kept');
+  assert.match(notices.at(-1), /没有保存/);
+  fail = false;
+  await api.loadExtPack('gre');
+  assert.equal(api.extWords.length, 2);
+  await api.removeExtPack('cet46');
+  assert.equal(api.extWords[0].word, 'new');
+  assert.equal(writes, 3);
+});
+
+test('IDB: pending progress, day and mistakes commit together once and survive a late failure', async () => {
+  const world = enableIDB(storageWorld());
+  const { app } = await appHarness(world);
+  app.saveKV('stats', { answered: 7 });
+  app.saveKV('daily', { today: { answers: 7 } });
+  app.saveKV('wrong', [{ word: 'sample' }]);
+  world.failTx = ({ action }) => action.value?.key === 'wrong';
+  assert.equal(await app.flushKV(), false);
+  assert.equal(world.rows.kv.has('stats'), false);
+  assert.equal(Object.keys(app.pendingKV).length, 3);
+  world.failTx = null;
+  const before = world.writeTransactions;
+  assert.equal(await app.flushKV(), true);
+  assert.equal(world.writeTransactions - before, 1);
+  assert.equal(world.rows.kv.get('stats').value.answered, 7);
+  assert.equal(world.rows.kv.get('daily').value.today.answers, 7);
+  assert.equal(world.rows.kv.get('wrong').value[0].word, 'sample');
 });

@@ -70,3 +70,13 @@ ECDICT 的 MIT 许可证要求保留版权声明和许可声明。本文件即�
 ---
 
 如需联系或认为此处标注有遗漏、错误，请提 issue。
+
+
+## 分义项发音试点
+
+以下四个美国英语原录音由 Dvortygirl 自录并发布到公共领域（PD-self），本版转为 24 kHz 单声道 MP3，未替换原有普通发音包。原始文件和分发 MP3 的校验值见 [录音来源清单](./dist/content/pronunciation/sources.json)。
+
+- [read-past](https://commons.wikimedia.org/wiki/File:En-us-read-past.ogg)
+- [read-present](https://commons.wikimedia.org/wiki/File:En-us-read.ogg)
+- [record-noun](https://commons.wikimedia.org/wiki/File:En-us-record-noun.ogg)
+- [record-verb](https://commons.wikimedia.org/wiki/File:En-us-record-verb.ogg)

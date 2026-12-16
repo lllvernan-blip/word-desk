@@ -120,7 +120,7 @@ if [ -n "$remote_sw" ]; then
   fi
 fi
 
-# 音频包变了但 epoch/rev 都没动：全量重建应升 epoch，追加应升 rev
+# 音频包变了但 epoch/rev 都没动：更换声音或缓存格式升 epoch，同词同声音频改分片则升 rev
 if [ -n "${remote_audio_v:-}" ] && [ -n "${local_audio_v:-}" ]; then
   if [ "$local_audio_v" -lt "$remote_audio_v" ] || { [ "$local_audio_v" -eq "$remote_audio_v" ] && [ -n "${local_audio_rev:-}" ] && [ -n "${remote_audio_rev:-}" ] && [ "$local_audio_rev" -lt "$remote_audio_rev" ]; }; then
     fail "本地音频版本 epoch=${local_audio_v} rev=${local_audio_rev:-?} 低于线上 epoch=${remote_audio_v} rev=${remote_audio_rev:-?}，请先同步。"
@@ -128,7 +128,7 @@ if [ -n "${remote_audio_v:-}" ] && [ -n "${local_audio_v:-}" ]; then
   remote_audio_tree=$(git rev-parse "$REMOTE/$BRANCH:audio" 2>/dev/null || true)
   local_audio_tree=$(git rev-parse "HEAD:dist/audio" 2>/dev/null || true)
   if [ "$local_audio_v" -eq "$remote_audio_v" ] && [ "${local_audio_rev:-0}" -eq "${remote_audio_rev:-0}" ] && [ -n "$remote_audio_tree" ] && [ "$remote_audio_tree" != "$local_audio_tree" ]; then
-    fail "audio/ 内容变了，但 index.json 的 epoch=${local_audio_v} rev=${local_audio_rev:-?} 未递增；全量重建请升 epoch，追加请升 rev。"
+    fail "audio/ 内容变了，但 index.json 的 epoch=${local_audio_v} rev=${local_audio_rev:-?} 未递增；更换声音或缓存格式请升 epoch，追加或同词同声重新分片请升 rev。"
   fi
 fi
 
@@ -148,11 +148,11 @@ missing_core=$(sed -n '/const CORE = \[/,/\];/p' dist/sw.js \
   | while IFS= read -r p; do [ -z "$p" ] || [ -e "dist/$p" ] || echo "$p"; done)
 [ -z "$missing_core" ] || fail "dist/sw.js 的 CORE 里有不存在的文件：$(echo "$missing_core" | tr '\n' ' ')"
 
-missing_packs=$(grep -o '"pack-[0-9][0-9]*\.bin"' dist/audio/index.json | tr -d '"' | sort -u \
+missing_packs=$(grep -o '"pack-\(slim-\)\{0,1\}[0-9][0-9]*\.bin"' dist/audio/index.json | tr -d '"' | sort -u \
   | while IFS= read -r p; do [ -f "dist/audio/$p" ] || echo "$p"; done)
 [ -z "$missing_packs" ] || fail "audio/index.json 引用了不存在的分片：$(echo "$missing_packs" | tr '\n' ' ')"
 
-idx_packs=$(grep -o '"pack-[0-9][0-9]*\.bin"' dist/audio/index.json | sort -u | wc -l | tr -d ' ')
+idx_packs=$(grep -o '"pack-\(slim-\)\{0,1\}[0-9][0-9]*\.bin"' dist/audio/index.json | sort -u | wc -l | tr -d ' ')
 bin_count=$(find dist/audio -maxdepth 1 -type f -name 'pack-*.bin' | wc -l | tr -d ' ')
 [ "$idx_packs" = "$bin_count" ] || fail "音频索引列了 $idx_packs 个分片，实际有 $bin_count 个 bin，索引与分片不一致。"
 
