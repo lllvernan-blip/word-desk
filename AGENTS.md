@@ -18,7 +18,7 @@
 | `content/` | 词库与词根的可热更新 JSON（manifest.json / roots.json / words-extra.json） |
 | `content/pronunciation/` | 4 条分义项录音与来源清单 sources.json，随镜像一起同步到插件 |
 | `audio/` | 发音包：`pack-slim-000.bin`～`pack-slim-071.bin` 共 72 个分片 + `index.json` 索引，音频约 27.85 MiB。前端按词查索引、用 HTTP Range 只取该词那几 KB，支持 Range 时不下载整包；**播过的词会按词存进 Cache Storage（`wtp-audio-v{index.epoch}`），断网重载后仍可播放** |
-| `sw.js` | Service Worker，当前缓存版本 `wtp-shell-v75` |
+| `sw.js` | Service Worker，当前缓存版本 `wtp-shell-v76` |
 | `manifest.webmanifest` / `icons/` | PWA 清单与图标 |
 | `../tools/build-audio-bundles.py` | 把零散 mp3 打成 `audio/` 分片 + 索引（仓库根目录，不属于站点资源） |
 
