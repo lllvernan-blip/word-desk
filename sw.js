@@ -1,5 +1,5 @@
 /* 单词场景练习台 · Service Worker */
-const CACHE = 'wtp-shell-v77';
+const CACHE = 'wtp-shell-v78';
 const CORE = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const CORE = [
   './words.js',
   './roots-data.js',
   './manifest.webmanifest',
+  './NOTICE.md',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
