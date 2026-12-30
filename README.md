@@ -64,12 +64,12 @@ DRY_RUN=1 bash deploy.sh
 
 ## 第三方来源
 
-词库数据、发音音频、声库的来源和许可证，全部列在 [NOTICE.md](NOTICE.md)。其中 ECDICT 采用 MIT 许可证，发音声库基于公共领域的 LJ Speech 数据集训练，合成引擎只在构建期本机使用、不随站点分发。
+词库数据、发音音频、声库的来源和许可证，全部列在 [NOTICE.md](NOTICE.md)；随站点一同分发的精简声明位于 [dist/NOTICE.md](dist/NOTICE.md)（页脚与「数据与隐私」弹窗均可直接打开）。其中 ECDICT 采用 MIT 许可证，发音声库基于公共领域的 LJ Speech 数据集训练（模型权重本身未单独声明许可），合成引擎只在构建期本机使用、不随站点分发。
 
 ## 许可
 
-应用代码与自建数据：见仓库设置。
-第三方数据与声库：遵循各自许可证，详见 NOTICE.md。
+应用代码与自建数据：MIT 许可证，详见 [LICENSE](LICENSE)。
+第三方数据与声库：遵循各自许可证，详见 [NOTICE.md](NOTICE.md) 与 [dist/NOTICE.md](dist/NOTICE.md)。
 
 ### 双端镜像
 

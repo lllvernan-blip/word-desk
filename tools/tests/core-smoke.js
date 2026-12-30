@@ -156,6 +156,121 @@
     delete wtp.srsMap.abandon;
   });
 
+  await test('MCQ en2zh: no semicolon leak and no overlapping distractors on polysemous words', async () => {
+    const poly = wtp.library.filter((w) => w.meanings.length >= 2);
+    assert(poly.length > 1000, 'many polysemous words exist');
+    const step = Math.max(1, Math.floor(poly.length / 80));
+    let checked = 0;
+    for (let i = 0; i < poly.length && checked < 80; i += step) {
+      const w = poly[i];
+      const card = { word: w, dir: 'en2zh', method: 'choice', choices: [] };
+      wtp.buildChoices(card);
+      if (card.method !== 'choice') continue;
+      checked++;
+      assertEqual(card.choices.length, 4, '4 choices for ' + w.word);
+      assertEqual(card.choices.filter((c) => c.ok).length, 1, 'exactly 1 ok for ' + w.word);
+      const norms = new Set();
+      for (const c of card.choices) {
+        assert(!/[；;]/.test(c.text), 'choice text must not leak semicolon for ' + w.word + ': ' + c.text);
+        assert(!norms.has(c.text), 'duplicate choice text for ' + w.word + ': ' + c.text);
+        norms.add(c.text);
+      }
+      assert(w.meanings.join('；').includes('；'), 'full meanings still preserved for reveal/result');
+    }
+    assert(checked >= 50, 'verified at least 50 polysemous en2zh questions');
+  });
+
+  await test('MCQ zh2en: strictly single acceptable answer via gradeEnglish', async () => {
+    const lib = wtp.library;
+    const step = Math.max(1, Math.floor(lib.length / 80));
+    let checked = 0;
+    for (let i = 0; i < lib.length && checked < 80; i += step) {
+      const w = lib[i];
+      const card = { word: w, dir: 'zh2en', method: 'choice', choices: [] };
+      wtp.buildChoices(card);
+      if (card.method !== 'choice') continue;
+      checked++;
+      assertEqual(card.choices.length, 4, '4 choices for ' + w.word);
+      for (const c of card.choices) {
+        const g = wtp.gradeEnglish(w, c.text);
+        if (c.ok) assertEqual(g.level, 'exact', 'correct choice grades exact for ' + w.word);
+        else assertEqual(g.level, 'wrong', 'distractor ' + c.text + ' must grade wrong for ' + w.word + ', got ' + g.level);
+      }
+    }
+    assert(checked >= 50, 'verified at least 50 zh2en questions');
+  });
+
+  await test('gloss fixes & noise demotion: still/mean corrected and noise retained', async () => {
+    assertEqual(wtp.rawCoreCount, 3000, 'rawCoreCount stays 3000');
+    const still = wtp.library.find((w) => w.lower === 'still');
+    const mean = wtp.library.find((w) => w.lower === 'mean');
+    assert(still && still.meanings[0].includes('仍然') && still.meanings.join('；').includes('静止的'), 'still gloss fixed');
+    assert(mean && mean.meanings[0].includes('意思是') && mean.meanings.join('；').includes('打算'), 'mean gloss fixed');
+    for (const k of ['erm', 'john', 'david', 'paul', 'george']) {
+      assert(!!wtp.library.find((w) => w.lower === k), 'noise word retained for lookup: ' + k);
+      assert(wtp.isDemotedWord(k), 'noise word marked demoted: ' + k);
+    }
+    assert(!wtp.isDemotedWord('peter'), 'verb peter kept normal');
+  });
+
+  await test('cache invalidation: setLibMode invalidates before pruning pos/letter/affix filters', async () => {
+    const prevMode = wtp.settings.libMode;
+    const prevFilters = wtp.filters;
+    // Prime cache with 'all'
+    assert(wtp.library.length > 3300, 'all mode library populated');
+    prevFilters.prefixes.add('un-');
+    prevFilters.pos = 'adj';
+    prevFilters.letter = 'u';
+    wtp.setLibMode('user');
+    assertEqual(wtp.library.length, 0, 'user mode library empty');
+    assertEqual(prevFilters.prefixes.size, 0, 'prefix pruned against new empty library');
+    assertEqual(prevFilters.pos, '', 'pos pruned against new empty library');
+    assertEqual(prevFilters.letter, '', 'letter pruned against new empty library');
+    wtp.setLibMode(prevMode);
+    assert(wtp.library.length > 3300, 'all mode restored after invalidate');
+  });
+
+  await test('newWordOrder: curated-first default, freq mode, due priority & backup compat', async () => {
+    const prevOrder = wtp.settings.newWordOrder;
+    const prevBatch = wtp.settings.reviewBatch;
+    const prevDailyNew = wtp.settings.dailyNew;
+    wtp.settings.reviewBatch = 10;
+    wtp.settings.dailyNew = 15;
+
+    wtp.settings.newWordOrder = 'curated';
+    const bCurated = wtp.dailyBatch();
+    assertEqual(bCurated.fresh.length, 10, 'curated batch has 10 fresh words');
+    assert(bCurated.fresh.every((w) => wtp.isCuratedWord(w)), 'curated-first places curated affix words first');
+    assert(bCurated.fresh.every((w) => !wtp.isDemotedWord(w)), 'no demoted noise word in curated batch');
+
+    wtp.settings.newWordOrder = 'freq';
+    const bFreq = wtp.dailyBatch();
+    assertEqual(bFreq.fresh.length, 10, 'freq batch has 10 fresh words');
+    assert(bFreq.fresh.some((w) => !wtp.isCuratedWord(w)), 'freq mode serves high-frequency core words');
+    assert(bFreq.fresh.every((w) => !wtp.isDemotedWord(w)), 'no demoted noise word in top freq batch');
+
+    // Due review always takes priority over new words in both orders
+    wtp.srsMap.very = { word: 'very', due: 1, state: 'review', stability: 1, reps: 1 };
+    wtp.settings.newWordOrder = 'curated';
+    const bDue = wtp.dailyBatch();
+    assertEqual(bDue.due[0].lower, 'very', 'due word stays ahead of curated new words');
+    delete wtp.srsMap.very;
+
+    // BACKUP_SCHEMA=1 compat: missing/invalid newWordOrder falls back cleanly, valid value preserved
+    const parsedOld = wtp.parseBackup({ app: 'word-desk', schemaVersion: 1, data: { settings: { libMode: 'all' } } });
+    assertEqual(parsedOld.settings.newWordOrder, 'curated', 'old backup preserves current newWordOrder');
+    const parsedFreq = wtp.parseBackup({ app: 'word-desk', schemaVersion: 1, data: { settings: { newWordOrder: 'freq', libMode: 'builtin' } } });
+    assertEqual(parsedFreq.settings.newWordOrder, 'freq', 'valid newWordOrder preserved');
+    assertEqual(parsedFreq.settings.libMode, 'builtin', 'libMode unchanged');
+    const parsedBad = wtp.parseBackup({ app: 'word-desk', schemaVersion: 1, data: { settings: { newWordOrder: 'bogus', libMode: 'bogus' } } });
+    assertEqual(parsedBad.settings.newWordOrder, 'curated', 'invalid newWordOrder falls back');
+    assertEqual(parsedBad.settings.libMode, 'all', 'invalid libMode falls back to all');
+
+    wtp.settings.newWordOrder = prevOrder;
+    wtp.settings.reviewBatch = prevBatch;
+    wtp.settings.dailyNew = prevDailyNew;
+  });
+
   __PRINT__('--');
   __PRINT__('JS_TESTS: PASS=' + pass + ' FAIL=' + fail);
   if (fail > 0) {

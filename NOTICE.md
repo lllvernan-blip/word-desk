@@ -10,7 +10,8 @@
 - 地址：https://github.com/skywind3000/ECDICT
 - 许可证：MIT License，Copyright (c) 2025 Linwei（已核对仓库 LICENSE 原文）
 - 本站用到的部分：
-  - `dist/words-core.js` — 内置核心词库，取自 ECDICT 快照 `d1ecbdf9ee2b920afb6f430ca6b6bb9f`（770,611 行），选词口径为 frq/bnc 最小非零排名
+  - `dist/words-core.js` — 内置核心词库，取自 ECDICT 快照 `d1ecbdf9ee2b920afb6f430ca6b6bb9f`（770,611 行），选词口径为 frq/bnc 最小非零排名；另含手改备忘记录的词缀清空与 `still` / `mean` 主释义校正
+  - `dist/content/words-extra.json` — 8 个补充词条（`anti-` / `bi-` / `semi-` / `super-` / `tele-` / `non-` / `pre-` / `trans-` 各一词）；释义、音标、词频与考试标签沿用 ECDICT 字段，词缀与 `affixConfidence` 由本项目切分生成
   - `dist/content/extension/*.json` — 六个扩展词库，按 ECDICT 的 `tag` 字段切分：
     - `cet46` = tag `cet4+cet6`
     - `kaoyan` = tag `ky`
@@ -20,7 +21,7 @@
     - `phd` = tag `gre+ielts+ky+toefl`
   - 单词的中文释义、音标、词性、BNC/当代语料库词频、考试标签，均来自 ECDICT
 
-ECDICT 的 MIT 许可证要求保留版权声明和许可声明。本文件即为该声明，完整许可文本见上述仓库。
+ECDICT 的 MIT 许可证要求保留版权声明和许可声明。本文件及随站点分发的 [`dist/NOTICE.md`](dist/NOTICE.md) 收录了完整 MIT 许可文本与版权行。
 
 ## 二、随站点分发的音频
 
@@ -36,7 +37,7 @@ ECDICT 的 MIT 许可证要求保留版权声明和许可声明。本文件即�
 ### 声库：en_US-ljspeech-medium
 
 - 来源：https://huggingface.co/rhasspy/piper-voices （`en_US/en_US-ljspeech/medium`）
-- 许可证：与 piper-voices 仓库一致（MIT）
+- 许可证现状：`MODEL_CARD` 仅声明训练数据集为公共领域，**未单独声明声库权重本身的许可证**，`piper-voices` 仓库也未见仓库级 `LICENSE` 文件；此处不作推断
 - 参数：en_US、单说话人、medium 音质、22,050 Hz
 
 ### 声库训练数据：LJ Speech Dataset

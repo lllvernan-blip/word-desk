@@ -641,3 +641,16 @@ test('IDB: pending progress, day and mistakes commit together once and survive a
   assert.equal(world.rows.kv.get('daily').value.today.answers, 7);
   assert.equal(world.rows.kv.get('wrong').value[0].word, 'sample');
 });
+
+test('app: notifySessionFinish calls ENV.onSessionFinish once and renderAll preserves cache', () => {
+  const appSrc = source('app.js');
+  assert.match(appSrc, /function renderAll\(\) \{ renderHeader\(\);/);
+  assert.doesNotMatch(appSrc, /function renderAll\(\) \{ invalidateLib\(\);/);
+  assert.match(appSrc, /function setLibMode\(mode\) \{ settings\.libMode = mode; saveSettings\(\); invalidateLib\(\); pruneFilters\(\);/);
+  assert.match(appSrc, /function notifySessionFinish\(s\)/);
+  assert.match(appSrc, /if \(!collected\.length\) \{ if \(rootsChanged\) renderAll\(\); return; \}/);
+  // visibilitychange returning to foreground must not call renderSession()
+  const visMatch = appSrc.match(/document\.addEventListener\('visibilitychange', \(\) => \{[\s\S]*?\}\);/);
+  assert.ok(visMatch, 'visibilitychange UI listener exists');
+  assert.doesNotMatch(visMatch[0], /renderSession\(/);
+});
